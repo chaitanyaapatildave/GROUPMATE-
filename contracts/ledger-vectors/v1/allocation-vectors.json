@@ -1,0 +1,1229 @@
+{
+  "algorithmVersion": 1,
+  "description": "Allocation vectors for GROUPMATE+ ledger algorithm v1 (largest remainder with allocationSeq rotation). Normative spec: DATABASE_SCHEMA.md §3.2. Every implementation (TypeScript functions, Dart mobile) must reproduce every case exactly, including after repeating the call and after reordering input entries.",
+  "outputOrder": "allocations sorted by memberId ascending (UTF-16 code unit order); every input entry appears once",
+  "cases": [
+    {
+      "id": "equal-3way-indivisible-seq1",
+      "description": "₹1,000.00 equally among 3; leftover 1 paisa rotates with allocationSeq=1",
+      "input": {
+        "totalMinor": 100000,
+        "allocationSeq": 1,
+        "split": {
+          "type": "EQUAL",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 1
+            },
+            {
+              "memberId": "m_b",
+              "value": 1
+            },
+            {
+              "memberId": "m_c",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "m_a",
+            "shareMinor": 33333,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_b",
+            "shareMinor": 33334,
+            "roundingAdjustmentMinor": 1
+          },
+          {
+            "memberId": "m_c",
+            "shareMinor": 33333,
+            "roundingAdjustmentMinor": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "equal-3way-indivisible-seq2",
+      "description": "₹1,000.00 equally among 3; leftover 1 paisa rotates with allocationSeq=2",
+      "input": {
+        "totalMinor": 100000,
+        "allocationSeq": 2,
+        "split": {
+          "type": "EQUAL",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 1
+            },
+            {
+              "memberId": "m_b",
+              "value": 1
+            },
+            {
+              "memberId": "m_c",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "m_a",
+            "shareMinor": 33333,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_b",
+            "shareMinor": 33333,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_c",
+            "shareMinor": 33334,
+            "roundingAdjustmentMinor": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "equal-3way-indivisible-seq3",
+      "description": "₹1,000.00 equally among 3; leftover 1 paisa rotates with allocationSeq=3",
+      "input": {
+        "totalMinor": 100000,
+        "allocationSeq": 3,
+        "split": {
+          "type": "EQUAL",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 1
+            },
+            {
+              "memberId": "m_b",
+              "value": 1
+            },
+            {
+              "memberId": "m_c",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "m_a",
+            "shareMinor": 33334,
+            "roundingAdjustmentMinor": 1
+          },
+          {
+            "memberId": "m_b",
+            "shareMinor": 33333,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_c",
+            "shareMinor": 33333,
+            "roundingAdjustmentMinor": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "equal-3way-indivisible-seq4",
+      "description": "₹1,000.00 equally among 3; leftover 1 paisa rotates with allocationSeq=4",
+      "input": {
+        "totalMinor": 100000,
+        "allocationSeq": 4,
+        "split": {
+          "type": "EQUAL",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 1
+            },
+            {
+              "memberId": "m_b",
+              "value": 1
+            },
+            {
+              "memberId": "m_c",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "m_a",
+            "shareMinor": 33333,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_b",
+            "shareMinor": 33334,
+            "roundingAdjustmentMinor": 1
+          },
+          {
+            "memberId": "m_c",
+            "shareMinor": 33333,
+            "roundingAdjustmentMinor": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "equal-4way-two-leftover",
+      "description": "10 paise among 4; L=2, k = 5 mod 4 = 1",
+      "input": {
+        "totalMinor": 10,
+        "allocationSeq": 5,
+        "split": {
+          "type": "EQUAL",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 1
+            },
+            {
+              "memberId": "m_b",
+              "value": 1
+            },
+            {
+              "memberId": "m_c",
+              "value": 1
+            },
+            {
+              "memberId": "m_d",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "m_a",
+            "shareMinor": 2,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_b",
+            "shareMinor": 3,
+            "roundingAdjustmentMinor": 1
+          },
+          {
+            "memberId": "m_c",
+            "shareMinor": 3,
+            "roundingAdjustmentMinor": 1
+          },
+          {
+            "memberId": "m_d",
+            "shareMinor": 2,
+            "roundingAdjustmentMinor": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "equal-divisible",
+      "description": "Divides exactly; no rounding adjustments",
+      "input": {
+        "totalMinor": 90000,
+        "allocationSeq": 9,
+        "split": {
+          "type": "EQUAL",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 1
+            },
+            {
+              "memberId": "m_b",
+              "value": 1
+            },
+            {
+              "memberId": "m_c",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "m_a",
+            "shareMinor": 30000,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_b",
+            "shareMinor": 30000,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_c",
+            "shareMinor": 30000,
+            "roundingAdjustmentMinor": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "equal-total-less-than-members",
+      "description": "2 paise among 3; one member receives 0",
+      "input": {
+        "totalMinor": 2,
+        "allocationSeq": 1,
+        "split": {
+          "type": "EQUAL",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 1
+            },
+            {
+              "memberId": "m_b",
+              "value": 1
+            },
+            {
+              "memberId": "m_c",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "m_a",
+            "shareMinor": 0,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_b",
+            "shareMinor": 1,
+            "roundingAdjustmentMinor": 1
+          },
+          {
+            "memberId": "m_c",
+            "shareMinor": 1,
+            "roundingAdjustmentMinor": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "equal-single-member",
+      "description": "One participant takes the whole amount",
+      "input": {
+        "totalMinor": 12345,
+        "allocationSeq": 3,
+        "split": {
+          "type": "EQUAL",
+          "entries": [
+            {
+              "memberId": "m_x",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "m_x",
+            "shareMinor": 12345,
+            "roundingAdjustmentMinor": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "equal-unsorted-input",
+      "description": "Same as equal-3way-indivisible-seq1 but entries supplied out of order; output must be identical",
+      "input": {
+        "totalMinor": 100000,
+        "allocationSeq": 1,
+        "split": {
+          "type": "EQUAL",
+          "entries": [
+            {
+              "memberId": "m_c",
+              "value": 1
+            },
+            {
+              "memberId": "m_a",
+              "value": 1
+            },
+            {
+              "memberId": "m_b",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "m_a",
+            "shareMinor": 33333,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_b",
+            "shareMinor": 33334,
+            "roundingAdjustmentMinor": 1
+          },
+          {
+            "memberId": "m_c",
+            "shareMinor": 33333,
+            "roundingAdjustmentMinor": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "equal-max-inr",
+      "description": "Maximum INR amount (10^11) among 7; checks big-integer arithmetic",
+      "input": {
+        "totalMinor": 100000000000,
+        "allocationSeq": 11,
+        "split": {
+          "type": "EQUAL",
+          "entries": [
+            {
+              "memberId": "a1",
+              "value": 1
+            },
+            {
+              "memberId": "a2",
+              "value": 1
+            },
+            {
+              "memberId": "a3",
+              "value": 1
+            },
+            {
+              "memberId": "a4",
+              "value": 1
+            },
+            {
+              "memberId": "a5",
+              "value": 1
+            },
+            {
+              "memberId": "a6",
+              "value": 1
+            },
+            {
+              "memberId": "a7",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "a1",
+            "shareMinor": 14285714286,
+            "roundingAdjustmentMinor": 1
+          },
+          {
+            "memberId": "a2",
+            "shareMinor": 14285714286,
+            "roundingAdjustmentMinor": 1
+          },
+          {
+            "memberId": "a3",
+            "shareMinor": 14285714285,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "a4",
+            "shareMinor": 14285714285,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "a5",
+            "shareMinor": 14285714286,
+            "roundingAdjustmentMinor": 1
+          },
+          {
+            "memberId": "a6",
+            "shareMinor": 14285714286,
+            "roundingAdjustmentMinor": 1
+          },
+          {
+            "memberId": "a7",
+            "shareMinor": 14285714286,
+            "roundingAdjustmentMinor": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "equal-mixed-case-ids",
+      "description": "Ordering is by UTF-16 code unit: uppercase sorts before lowercase, digits before letters",
+      "input": {
+        "totalMinor": 100,
+        "allocationSeq": 1,
+        "split": {
+          "type": "EQUAL",
+          "entries": [
+            {
+              "memberId": "b",
+              "value": 1
+            },
+            {
+              "memberId": "B",
+              "value": 1
+            },
+            {
+              "memberId": "9",
+              "value": 1
+            },
+            {
+              "memberId": "_",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "9",
+            "shareMinor": 25,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "B",
+            "shareMinor": 25,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "_",
+            "shareMinor": 25,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "b",
+            "shareMinor": 25,
+            "roundingAdjustmentMinor": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "equal-bad-value",
+      "description": "EQUAL entries must have value 1",
+      "input": {
+        "totalMinor": 100,
+        "allocationSeq": 1,
+        "split": {
+          "type": "EQUAL",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 2
+            },
+            {
+              "memberId": "m_b",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "error": "VALIDATION_FAILED"
+      }
+    },
+    {
+      "id": "equal-duplicate-member",
+      "description": "Duplicate memberId is rejected",
+      "input": {
+        "totalMinor": 100,
+        "allocationSeq": 1,
+        "split": {
+          "type": "EQUAL",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 1
+            },
+            {
+              "memberId": "m_a",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "error": "VALIDATION_FAILED"
+      }
+    },
+    {
+      "id": "equal-zero-total",
+      "description": "Total must be ≥ 1",
+      "input": {
+        "totalMinor": 0,
+        "allocationSeq": 1,
+        "split": {
+          "type": "EQUAL",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 1
+            },
+            {
+              "memberId": "m_b",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "error": "AMOUNT_OUT_OF_RANGE"
+      }
+    },
+    {
+      "id": "equal-bad-seq",
+      "description": "allocationSeq must be ≥ 1",
+      "input": {
+        "totalMinor": 100,
+        "allocationSeq": 0,
+        "split": {
+          "type": "EQUAL",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 1
+            },
+            {
+              "memberId": "m_b",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "error": "VALIDATION_FAILED"
+      }
+    },
+    {
+      "id": "unequal-exact",
+      "description": "Exact amounts; no rounding; allocationSeq has no effect",
+      "input": {
+        "totalMinor": 100000,
+        "allocationSeq": 1,
+        "split": {
+          "type": "UNEQUAL",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 50000
+            },
+            {
+              "memberId": "m_b",
+              "value": 30000
+            },
+            {
+              "memberId": "m_c",
+              "value": 20000
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "m_a",
+            "shareMinor": 50000,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_b",
+            "shareMinor": 30000,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_c",
+            "shareMinor": 20000,
+            "roundingAdjustmentMinor": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "unequal-with-zero",
+      "description": "A member with 0 is allowed and keeps share 0",
+      "input": {
+        "totalMinor": 5000,
+        "allocationSeq": 2,
+        "split": {
+          "type": "UNEQUAL",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 5000
+            },
+            {
+              "memberId": "m_b",
+              "value": 0
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "m_a",
+            "shareMinor": 5000,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_b",
+            "shareMinor": 0,
+            "roundingAdjustmentMinor": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "unequal-sum-mismatch",
+      "description": "Σ values ≠ total",
+      "input": {
+        "totalMinor": 100000,
+        "allocationSeq": 1,
+        "split": {
+          "type": "UNEQUAL",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 50000
+            },
+            {
+              "memberId": "m_b",
+              "value": 49900
+            }
+          ]
+        }
+      },
+      "expected": {
+        "error": "SPLIT_SUM_MISMATCH"
+      }
+    },
+    {
+      "id": "percentage-largest-remainder",
+      "description": "₹100.01 at 33.33/33.33/33.34%; remainders differ so rotation is not used",
+      "input": {
+        "totalMinor": 10001,
+        "allocationSeq": 1,
+        "split": {
+          "type": "PERCENTAGE",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 3333
+            },
+            {
+              "memberId": "m_b",
+              "value": 3333
+            },
+            {
+              "memberId": "m_c",
+              "value": 3334
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "m_a",
+            "shareMinor": 3333,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_b",
+            "shareMinor": 3333,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_c",
+            "shareMinor": 3335,
+            "roundingAdjustmentMinor": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "percentage-tie-seq6",
+      "description": "101 paise at 50/50%; tie decided by rotation, allocationSeq=6",
+      "input": {
+        "totalMinor": 101,
+        "allocationSeq": 6,
+        "split": {
+          "type": "PERCENTAGE",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 5000
+            },
+            {
+              "memberId": "m_b",
+              "value": 5000
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "m_a",
+            "shareMinor": 51,
+            "roundingAdjustmentMinor": 1
+          },
+          {
+            "memberId": "m_b",
+            "shareMinor": 50,
+            "roundingAdjustmentMinor": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "percentage-tie-seq7",
+      "description": "101 paise at 50/50%; tie decided by rotation, allocationSeq=7",
+      "input": {
+        "totalMinor": 101,
+        "allocationSeq": 7,
+        "split": {
+          "type": "PERCENTAGE",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 5000
+            },
+            {
+              "memberId": "m_b",
+              "value": 5000
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "m_a",
+            "shareMinor": 50,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_b",
+            "shareMinor": 51,
+            "roundingAdjustmentMinor": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "percentage-with-zero",
+      "description": "0% member gets nothing and never a rounding unit",
+      "input": {
+        "totalMinor": 1001,
+        "allocationSeq": 2,
+        "split": {
+          "type": "PERCENTAGE",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 5000
+            },
+            {
+              "memberId": "m_b",
+              "value": 5000
+            },
+            {
+              "memberId": "m_c",
+              "value": 0
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "m_a",
+            "shareMinor": 501,
+            "roundingAdjustmentMinor": 1
+          },
+          {
+            "memberId": "m_b",
+            "shareMinor": 500,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_c",
+            "shareMinor": 0,
+            "roundingAdjustmentMinor": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "percentage-bad-sum",
+      "description": "Basis points must sum to 10000",
+      "input": {
+        "totalMinor": 1000,
+        "allocationSeq": 1,
+        "split": {
+          "type": "PERCENTAGE",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 5000
+            },
+            {
+              "memberId": "m_b",
+              "value": 4999
+            }
+          ]
+        }
+      },
+      "expected": {
+        "error": "PERCENT_SUM_INVALID"
+      }
+    },
+    {
+      "id": "custom-2-1-1",
+      "description": "₹10.01 at weights 2:1:1; largest remainder goes to the weight-2 member",
+      "input": {
+        "totalMinor": 1001,
+        "allocationSeq": 1,
+        "split": {
+          "type": "CUSTOM",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 2
+            },
+            {
+              "memberId": "m_b",
+              "value": 1
+            },
+            {
+              "memberId": "m_c",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "m_a",
+            "shareMinor": 501,
+            "roundingAdjustmentMinor": 1
+          },
+          {
+            "memberId": "m_b",
+            "shareMinor": 250,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_c",
+            "shareMinor": 250,
+            "roundingAdjustmentMinor": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "custom-tie-seq4",
+      "description": "6 paise at weights 2:2:1; tie between m_a and m_b decided by rotation (n=3), allocationSeq=4",
+      "input": {
+        "totalMinor": 6,
+        "allocationSeq": 4,
+        "split": {
+          "type": "CUSTOM",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 2
+            },
+            {
+              "memberId": "m_b",
+              "value": 2
+            },
+            {
+              "memberId": "m_c",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "m_a",
+            "shareMinor": 2,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_b",
+            "shareMinor": 3,
+            "roundingAdjustmentMinor": 1
+          },
+          {
+            "memberId": "m_c",
+            "shareMinor": 1,
+            "roundingAdjustmentMinor": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "custom-tie-seq5",
+      "description": "6 paise at weights 2:2:1; tie between m_a and m_b decided by rotation (n=3), allocationSeq=5",
+      "input": {
+        "totalMinor": 6,
+        "allocationSeq": 5,
+        "split": {
+          "type": "CUSTOM",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 2
+            },
+            {
+              "memberId": "m_b",
+              "value": 2
+            },
+            {
+              "memberId": "m_c",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "m_a",
+            "shareMinor": 3,
+            "roundingAdjustmentMinor": 1
+          },
+          {
+            "memberId": "m_b",
+            "shareMinor": 2,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_c",
+            "shareMinor": 1,
+            "roundingAdjustmentMinor": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "custom-tie-seq6",
+      "description": "6 paise at weights 2:2:1; tie between m_a and m_b decided by rotation (n=3), allocationSeq=6",
+      "input": {
+        "totalMinor": 6,
+        "allocationSeq": 6,
+        "split": {
+          "type": "CUSTOM",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 2
+            },
+            {
+              "memberId": "m_b",
+              "value": 2
+            },
+            {
+              "memberId": "m_c",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "m_a",
+            "shareMinor": 3,
+            "roundingAdjustmentMinor": 1
+          },
+          {
+            "memberId": "m_b",
+            "shareMinor": 2,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_c",
+            "shareMinor": 1,
+            "roundingAdjustmentMinor": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "custom-with-zero-weight",
+      "description": "Zero-weight member is excluded from rotation and gets 0",
+      "input": {
+        "totalMinor": 1000,
+        "allocationSeq": 3,
+        "split": {
+          "type": "CUSTOM",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 1
+            },
+            {
+              "memberId": "m_b",
+              "value": 0
+            },
+            {
+              "memberId": "m_c",
+              "value": 1
+            },
+            {
+              "memberId": "m_d",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "m_a",
+            "shareMinor": 334,
+            "roundingAdjustmentMinor": 1
+          },
+          {
+            "memberId": "m_b",
+            "shareMinor": 0,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_c",
+            "shareMinor": 333,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_d",
+            "shareMinor": 333,
+            "roundingAdjustmentMinor": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "custom-weight-too-large",
+      "description": "Custom weights are capped at 1000",
+      "input": {
+        "totalMinor": 1000,
+        "allocationSeq": 1,
+        "split": {
+          "type": "CUSTOM",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 1001
+            },
+            {
+              "memberId": "m_b",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "error": "VALIDATION_FAILED"
+      }
+    },
+    {
+      "id": "custom-all-zero",
+      "description": "At least one weight must be positive",
+      "input": {
+        "totalMinor": 1000,
+        "allocationSeq": 1,
+        "split": {
+          "type": "CUSTOM",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 0
+            },
+            {
+              "memberId": "m_b",
+              "value": 0
+            }
+          ]
+        }
+      },
+      "expected": {
+        "error": "VALIDATION_FAILED"
+      }
+    },
+    {
+      "id": "proportional-refund",
+      "description": "₹300.00 refund allocated by the original shares 33333:33334:33333 (allocationSeq=2)",
+      "input": {
+        "totalMinor": 30000,
+        "allocationSeq": 2,
+        "split": {
+          "type": "PROPORTIONAL",
+          "entries": [
+            {
+              "memberId": "m_a",
+              "value": 33333
+            },
+            {
+              "memberId": "m_b",
+              "value": 33334
+            },
+            {
+              "memberId": "m_c",
+              "value": 33333
+            }
+          ]
+        }
+      },
+      "expected": {
+        "allocations": [
+          {
+            "memberId": "m_a",
+            "shareMinor": 10000,
+            "roundingAdjustmentMinor": 1
+          },
+          {
+            "memberId": "m_b",
+            "shareMinor": 10000,
+            "roundingAdjustmentMinor": 0
+          },
+          {
+            "memberId": "m_c",
+            "shareMinor": 10000,
+            "roundingAdjustmentMinor": 1
+          }
+        ]
+      }
+    }
+  ]
+}

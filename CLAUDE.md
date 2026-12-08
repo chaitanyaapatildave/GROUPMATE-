@@ -4,9 +4,11 @@
 
 GROUPMATE+ is an India-first group workspace: expense ledger, settlements, bookings, tasks, polls, documents and reports for friends, families, roommates, office teams and event organizers. Tagline: *Plan Together. Manage Together. Settle Smart.*
 
-Read before working: [PRD.md](PRD.md) (scope), [ARCHITECTURE.md](ARCHITECTURE.md) (structure), [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) (data + ledger math), [SECURITY.md](SECURITY.md), [API_DESIGN.md](API_DESIGN.md), [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) (current phase).
+Read before working: [PRD.md](PRD.md) (scope), [ARCHITECTURE.md](ARCHITECTURE.md) (structure), [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) (data + ledger math), [SECURITY.md](SECURITY.md), [API_DESIGN.md](API_DESIGN.md), [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) (current phase), [PHASE_0_REVIEW.md](PHASE_0_REVIEW.md) (review findings and decision log).
 
-**Current phase: Phase 0 complete, awaiting owner approval. Do not start Phase 1 work until the owner approves it in chat.**
+**Current phase: Phase 0 — review done and owner decisions D-01…D-06 recorded (see the decision log in PHASE_0_REVIEW.md); awaiting explicit final approval. Do not commit or start Phase 1 work until the owner approves it in chat.**
+
+Key decisions: region `asia-south1` (D-01); layered auth, phone OTP India-only via allowlist, Firebase UID as identity (D-02); standard Firebase Auth — **do not enable Identity Platform or any paid service without approval** (D-03); India first (D-04); 18+ with onboarding gate (D-05); allocation-sequence rounding rotation (D-06).
 
 ## Technology stack
 
@@ -20,8 +22,10 @@ Read before working: [PRD.md](PRD.md) (scope), [ARCHITECTURE.md](ARCHITECTURE.md
 
 1. **Money is integer minor units** (`amountMinor`, paise). Never `double`/`float`/`Number` decimals for money. TS ledger math uses `BigInt` for intermediate products.
 2. **Clients never write financial documents.** Expenses, refunds, settlements, balances, revisions, activity logs, invitations: Cloud Functions only. Rules must deny client writes.
-3. **Ledger math lives in the pure `ledger/` module** (TS) and `domain` (Dart), with no Firebase imports. Any change to split/rounding behaviour must update `tests/contracts/ledger/` golden vectors and pass in **both** languages.
-4. **Invariants:** Σ payers = Σ allocations = amount; Σ group net = 0. Assert them in the transaction.
+3. **Ledger math lives in the pure `ledger/` module** (TS) and `domain` (Dart), with no Firebase imports. Any change to split/rounding behaviour requires a new `algorithmVersion` and new golden vectors in `contracts/ledger-vectors/`, passing in **both** languages; old versions' vectors are never deleted. Currency exponents and limits come only from `contracts/currencies.json`, never from locale libraries. Rounding uses `allocate_v1` (DATABASE_SCHEMA §3.2): the leftover-unit rotation depends only on the expense's stored `allocationSeq`, which is never reassigned.
+4. **Invariants:** Σ payers/receivers = Σ allocations = amount; every ledger entry Σ lines = 0; Σ group net = 0; balances stay safe integers. Assert them in the transaction.
+   - **Journal:** every balance change is exactly one immutable `ledger_entries` document created with `transaction.create()` and a deterministic id, contiguous `seq` and hash chain. Edits and voids reverse the **stored** effect of the previous version; never recompute it. Never write the group document inside a financial transaction.
+   - **Refunds are never negative amounts.** They use `receivers` and a required `refundOf` reference and cannot exceed the original.
 5. **Idempotency:** every mutating callable requires `requestId`; write the idempotency record in the same transaction.
 6. **No hard deletes of financial data.** Void/cancel/reverse with a reason; write revisions/events.
 7. **A UPI link click is never proof of payment.** Only receiver confirmation changes balances.
@@ -61,7 +65,9 @@ Checklist when touching rules, functions, auth or storage:
 - [ ] Callable checks auth, App Check, role (inside transaction), input (`zod.strict()`), rate limit.
 - [ ] Financial callable: idempotency, `expectedVersion` where editing, invariants asserted, revision/event + activity log written.
 - [ ] No PII in logs; no secrets; no new public Storage access.
-- [ ] Guest access paths re-checked against expiry and revocation.
+- [ ] Guest access paths re-checked against expiry, revocation and session supersession; no third-party scripts on guest pages; CSP has no `'unsafe-inline'`.
+- [ ] Triggers are idempotent (event id markers or deterministic ids; aggregates recomputed, never incremented).
+- [ ] Functions region comes from `setGlobalOptions`, never per-function overrides.
 
 ## Git conventions
 

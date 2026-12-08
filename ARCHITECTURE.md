@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Draft v0.1 (Phase 0) |
+| Status | Draft v0.2 (Phase 0, revised after architecture review) |
 | Last updated | 2026-12-08 |
 | Related | [PRD.md](PRD.md), [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md), [SECURITY.md](SECURITY.md), [API_DESIGN.md](API_DESIGN.md) |
 
@@ -75,8 +75,11 @@ GROUPMATE-PLUS/
 │   ├── firestore.indexes.json
 │   ├── storage.rules
 │   └── tests/                  # Security rules tests (emulator)
+├── contracts/                  # Cross-platform contracts consumed by functions, mobile and web
+│   ├── currencies.json         # Pinned ISO 4217 table: exponent, maxAmountMinor, enabled
+│   ├── error-codes.json        # Stable error reason codes
+│   └── ledger-vectors/         # Golden ledger input/output vectors, per algorithmVersion
 ├── tests/
-│   ├── contracts/ledger/       # Golden JSON vectors shared by Dart and TS ledger tests
 │   └── e2e/                    # Cross-app end-to-end tests (later phases)
 ├── scripts/                    # Dev tooling only (emulator seed, checks). No prod mutations.
 ├── docs/
@@ -94,7 +97,7 @@ GROUPMATE-PLUS/
 | Change | Reason |
 |---|---|
 | Added `functions/src/ledger/` as a pure module | Money math must be testable without Firebase, and is the one piece that must be bit-for-bit deterministic |
-| Added `tests/contracts/ledger/` golden vectors | Flutter computes split **previews** in Dart; the server computes the authoritative result in TypeScript. One shared set of JSON input/output vectors is run by both test suites so the two implementations cannot drift |
+| Added top-level `contracts/` (currencies, error codes, ledger golden vectors) | Flutter computes split **previews** in Dart; the server computes the authoritative result in TypeScript. One shared set of JSON vectors is run by both test suites so the implementations cannot drift. The currency table and error codes are **runtime** data every app needs, so they cannot live under `tests/`; a currency-exponent disagreement between platforms would misstate amounts by 10× or 100× (PHASE_0_REVIEW GL-1). Each app copies or generates from these files at build time |
 | **No** shared `packages/` TypeScript workspace | Firebase deploys `functions/` in isolation and does not resolve local workspace packages cleanly. The web apps do not compute money (they display server-computed values), so there is nothing worth sharing yet. Revisit if duplication appears |
 | `guest_web` and `admin_web` kept as **separate** apps | Admin code, routes and bundles are never shipped to guests; they deploy to separate Hosting sites with separate headers and can be access-restricted independently |
 | `firebase.json` at repo root, rules in `firebase/` | Root `firebase.json` is the Firebase CLI default; rules and their tests live together under `firebase/` |
@@ -158,6 +161,9 @@ Rules: a feature may depend on `core/` and on another feature's `domain/` only. 
 | Local DB | Drift (SQLite) | Outbox + drafts only (see §8) |
 | Flavors | `dev`, `staging`, `prod` | Separate Firebase configs and bundle IDs |
 | Crash reporting | Firebase Crashlytics | No PII in custom keys |
+| Phone input | libphonenumber-based package (Phase 1 ADR) | E.164 only; no 10-digit assumption |
+| Formatting | Locale-driven number/currency formatting; digit counts from `contracts/currencies.json` | Lakh grouping appears naturally for `en-IN`/`hi-IN`; never hard-coded |
+| Layout direction | `start`/`end` (directional) everywhere | Keeps RTL locales possible later |
 
 ## 5. Next.js architecture
 
@@ -170,7 +176,9 @@ Both web apps are **thin clients** over the same Callable API and Firestore rule
 | Data access | Callable functions; limited Firestore reads allowed by guest rules | Admin callables only; **no direct Firestore writes** |
 | Money math | None — displays server-computed amounts | None |
 | Privileged credentials | None | None — admin power comes from claims checked server-side |
-| Security headers | Strict CSP, `Referrer-Policy: no-referrer`, HSTS, `X-Frame-Options: DENY` | Same, plus `noindex` |
+| Firestore cache | Memory-only (nothing persists after revocation or tab close) | Memory-only |
+| Third-party scripts | None on `/join`; none elsewhere in MVP | None |
+| Security headers | Hash-based CSP generated at build time (no `'unsafe-inline'`; see [SECURITY.md](SECURITY.md) §6), `Referrer-Policy: no-referrer`, HSTS, `X-Frame-Options: DENY` | Same, plus `noindex` |
 
 Layout (each app):
 
@@ -184,18 +192,31 @@ apps/guest_web/
 
 **Why static export and no server-side Admin SDK:** keeping the web apps free of server credentials means there is exactly one privileged runtime (Cloud Functions) to secure and audit. If SSR becomes necessary (SEO is irrelevant for both apps), revisit with Firebase App Hosting and an ADR.
 
+**Known constraint:** static export cannot use nonce-based CSP, and Next.js emits inline bootstrap scripts. A build step therefore hashes every inline script per page and writes the hashes into Hosting headers. If that proves impractical, the guest portal moves to App Hosting (nonces) by ADR (PHASE_0_REVIEW G-3).
+
 ## 6. Firebase architecture
 
 | Service | Use | Key configuration |
 |---|---|---|
-| Authentication | Phone OTP, Google, Apple (mobile); Anonymous (guest web); Email/Google + MFA (admin) | SMS region policy: allow +91 only at launch; MFA requires Firebase Authentication with Identity Platform |
-| Firestore | Primary database | Native mode, `asia-south1`; PITR enabled in prod; scheduled exports |
-| Functions | All financial and privileged operations | 2nd gen, Node.js LTS (22 at time of writing), `asia-south1`, `enforceAppCheck: true` on callables, min instances 0 in dev |
-| Storage | Receipts, booking documents, avatars | `asia-south1`; size and MIME limits in rules |
+| Authentication (standard tier; Identity Platform deferred, D-03) | Google, Apple, email (all countries); phone OTP via country allowlist, India (+91) at launch (D-02); Anonymous (guest web); admin (Phase 4): Google Workspace sign-in with Workspace-enforced 2-Step Verification | SMS region policy in allowlist mode, mirrored by `config/auth` and an onboarding server check; onboarding gate (18+, terms) instead of blocking functions; App Check not enforced on the Auth API on this tier |
+| Firestore | Primary database | Native mode, `(default)` database in `asia-south1`; PITR in prod; daily managed backups retained 35 days with a copy in `asia-south2`; index exemptions for uid-keyed maps |
+| Functions | All financial and privileged operations | 2nd gen, Node.js LTS (22 at time of writing), region set once via `setGlobalOptions({ region: "asia-south1" })` and checked in CI; `enforceAppCheck: true` on callables; `minInstances: 0` in dev/staging; prod `minInstances: 1` only for the hottest callables if latency data justifies the cost; `maxInstances` caps everywhere |
+| Storage | Receipts, booking documents, avatars | Default bucket created in `asia-south1`; size and MIME limits in rules; server-side image re-encoding |
 | Messaging | Push notifications | Tokens stored per device under the user |
 | App Check | Attest genuine clients | Play Integrity, App Attest (DeviceCheck fallback), reCAPTCHA Enterprise on web; enforced on Functions, Firestore, Storage |
 | Hosting | Guest and admin sites | Two sites, security headers in `firebase.json` |
 | Crashlytics / Performance | Mobile quality | |
+
+### Region decision (approved — decision D-01, 2026-12-08)
+
+- **Choice:** `asia-south1` (Mumbai) is the **planned production region** for Firestore, Functions and Storage, and is used in all environments so dev and staging behave like prod. The Firestore location **cannot be changed** after creation. No Firebase resources have been created yet; the owner creates them in Phase 1.0.
+- **India latency:** rough estimate 10–50 ms round trip (unmeasured).
+- **Global latency:** rough estimates (unmeasured): Europe 110–160 ms, US 190–260 ms. Reads come from the cache and listeners, and writes go through the outbox with optimistic UI. Each callable costs one client↔function round trip; Functions and Firestore are co-located, so the transaction itself is local.
+- **Why not a multi-region location:** Firestore multi-regions exist only in North America and Europe; they would add ~150–250 ms for the primary market.
+- **Why not `asia-south2` (Delhi) as primary:** it is the backup-copy location instead; Mumbai has the broader service footprint.
+- **Before creating the prod project:** verify that TTL, PITR, managed backups and App Check enforcement are available in the location.
+- **Revisit trigger:** non-India users exceed ~30% of monthly active users **and** p95 save latency outside India exceeds 1.5 s.
+- **Future path:** each group carries an immutable `dataRegion`. New groups could be homed in Firestore *named databases* in other locations; a group lives entirely in one database, so no cross-database transactions are needed. Users, invitations and a group index stay in the default database. Nothing of this is built now.
 
 ### Cloud Functions internal structure
 
@@ -228,16 +249,20 @@ Mobile                          Cloud Function createExpense                 Fir
   │ build draft, preview split     │                                            │
   │ (Dart ledger, same rules)      │                                            │
   │── callable {requestId, ...} ──►│ auth, App Check, zod validate              │
-  │                                │ load group + member roles ────────────────►│
   │                                │ BEGIN TRANSACTION                          │
-  │                                │  read idempotency/{requestId}  ───────────►│
-  │                                │  read balances/current         ───────────►│
+  │                                │  read idempotency/{uid}_{requestId} ──────►│
+  │                                │  read group (roles, status)    ───────────►│
+  │                                │  read balances/current (lastSeq, hash) ───►│
   │                                │  compute allocations (ledger/)             │
   │                                │  assert Σpaid = Σshares = total            │
+  │                                │  create ledger_entries/EXP_{id}_v1 ───────►│
+  │                                │   (seq = lastSeq+1, lines Σ = 0, hash)     │
   │                                │  write expense v1, revision 1  ───────────►│
-  │                                │  apply deltas to balances, assert Σ = 0 ──►│
+  │                                │  update balances (net, lastSeq, hash) ────►│
   │                                │  write activity_log, idempotency record ──►│
+  │                                │  (group document is NOT written)           │
   │                                │ COMMIT                                     │
+  │                                │ trigger: lastActivityAt (≤ 1 / 60 s)       │
   │◄── {expenseId, version, alloc} │                                            │
   │ snapshot listeners update UI ◄─┼────────────────────────────────────────────│
 ```
@@ -246,28 +271,33 @@ If the server result differs from the client preview (e.g. a member was removed 
 
 ### 7.2 Create expense (offline)
 
-1. Draft saved to Drift; command `{requestId, name: createExpense, payload}` appended to the **outbox** with status `PENDING`.
+1. Draft saved to Drift; command `{uid, requestId, name: createExpense, payload}` appended to the **outbox** with status `PENDING`. The outbox is partitioned per `uid`: commands are only ever sent while the same account is signed in.
 2. UI shows the expense as "Waiting to sync" from the outbox, not from Firestore.
-3. On connectivity, the outbox worker sends commands in FIFO order per group. Retries reuse the same `requestId`, so duplicates are impossible.
+3. On connectivity, the outbox worker sends commands **one at a time per group**, in FIFO order, with jittered exponential backoff on `aborted`, `resource-exhausted`, `unavailable` and `deadline-exceeded`. Retries reuse the same `requestId`, so duplicates are impossible. This also limits contention on the group's balance document when several members reconnect at once.
 4. On success, the outbox row is deleted; Firestore listeners show the real document.
-5. On a permanent error (validation, permission, member removed), the row is marked `FAILED` and surfaced to the user to edit or discard. Never retried silently.
+5. On a permanent error (validation, permission, member removed), the row is marked `FAILED` and surfaced to the user to edit (which assigns a **new** `requestId`) or discard. Never retried silently. `GROUP_LEDGER_FROZEN` keeps the command queued.
+6. Commands older than 7 days are not sent automatically; the user is asked to review them.
 
 ### 7.3 Settlement
 
 ```
 Payer: recordSettlement (status PENDING_CONFIRMATION, balances untouched)
    └─ optional: open UPI app via upi:// intent  (no state change from this)
-Receiver: confirmSettlement → transaction applies balance deltas, writes audit
+Receiver: confirmSettlement → transaction creates ledger entry STL_{id}_CONFIRMED, updates balances, writes audit
           or rejectSettlement → no balance change
 ```
 
 ### 7.4 Guest access (Phase 2)
 
 ```
-Organizer → createInvitation(type GUEST) → link https://<guest-host>/join#t=<token>
-Guest browser → anonymous sign-in → redeemInvitation(token) → server binds anon uid
-             → group.memberRoles[uid] = GUEST with expiry → guest reads allowed subset
-Revocation → revokeInvitation → server removes uid from memberRoles; rules deny immediately
+Organizer → createInvitation(type GUEST, targetMemberId) → link https://<guest-host>/join#t=<token>
+Guest browser → /join (no third-party scripts) reads fragment, history.replaceState
+             → anonymous sign-in → user taps "Join" → redeemInvitation(token)
+             → server binds anon uid to the member slot, superseding any previous guest uid
+               (previous uid removed + its anonymous account deleted, GUEST_DEVICE_CHANGED logged)
+             → group.memberRoles[uid] = GUEST, guestAccess[uid].expiresAt → guest reads allowed subset
+Revocation → revokeInvitation → server removes uid from group maps, revokes and deletes the
+             anonymous user; rules deny immediately; guest web uses a memory-only Firestore cache
 ```
 
 ## 8. Offline-first strategy
@@ -279,6 +309,7 @@ Revocation → revokeInvitation → server removes uid from memberRoles; rules d
 | Expense drafts | Drift | User can start an expense without connectivity and finish later |
 | Low-risk direct writes (tasks, poll votes, profile) | Firestore SDK offline write queue | Rules validate when synced |
 | Balances while offline | Show last synced server balance + a "pending" overlay computed from outbox previews | Clearly labelled as provisional |
+| Balance listeners | Attached only while a group screen is open | Each balance update costs one read per listening client |
 
 Conflict rules:
 
@@ -313,17 +344,19 @@ Conflict rules:
 
 Full definitions and examples live in [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) §3. Summary:
 
-- **Allocation primitive:** largest-remainder allocation of an integer total across integer weights, tie-break by `memberId` ascending (ordinal string compare). Every split type reduces to this primitive.
+- **Allocation primitive (`allocate_v1`):** largest-remainder allocation of an integer total across integer weights. Equal remainders are ordered by a deterministic **rotation**: members are arranged by `memberId`, and the starting point is `allocationSeq mod n`, where `allocationSeq` is a per-group number assigned once when the expense is created and reused on every edit (decision D-06). Every split type reduces to this primitive. Shared vectors: `contracts/ledger-vectors/v1/`.
 - **Equal:** weights all 1. **Percentage:** weights in basis points (sum = 10 000). **Custom:** integer share weights. **Unequal:** exact amounts, must sum to total (no rounding).
 - **Multi-payer:** payer amounts are exact and must sum to total.
 - **FX (Phase 2):** `convertedTotal = round_half_even(total × rate)` computed with integer arithmetic; payer and share allocations are both re-allocated from `convertedTotal`, so they sum to it exactly.
-- **Simplified settlement:** deterministic greedy matching of largest debtor to largest creditor (tie-break by `memberId`), producing at most *n − 1* transfers. It is a suggestion and does not change the ledger.
-- **Arithmetic:** TypeScript uses `BigInt` for intermediate products; Dart uses 64-bit `int` (mobile only; Flutter web is not a target).
+- **Refunds:** positive amounts with `receivers` and a required `refundOf` reference; by default allocated in proportion to the original's shares; capped at the original amount. Sign is applied only when building journal lines.
+- **Journal:** every balance change is one immutable `ledger_entries` document with a deterministic id (no double application), a contiguous per-group `seq` and a hash chain. `balances/current` caches Σ journal. Edits and voids reverse the **stored** effect of the previous version; each expense records its `algorithmVersion`.
+- **Simplified settlement:** deterministic greedy matching of largest debtor to largest creditor (tie-break by `memberId`; no money is allocated here, so no fairness issue), producing at most *n − 1* transfers. It is a suggestion and does not change the ledger.
+- **Arithmetic:** TypeScript uses `BigInt` for intermediate products; Dart uses 64-bit `int` (mobile only; Flutter web is not a target). Currency exponents and limits come only from `contracts/currencies.json`; balances are kept within JavaScript's safe-integer range.
 
 ## 11. Cross-cutting concerns
 
 - **Errors:** typed error codes shared across platforms (see [API_DESIGN.md](API_DESIGN.md) §5).
 - **Logging:** structured JSON logs; log `groupId`, `requestId`, operation, outcome; never phone numbers, names, UPI IDs, tokens.
-- **Time:** server timestamps for all audit fields; client-provided `occurredOn` (expense date) is a calendar date string, not a timestamp.
+- **Time:** server timestamps for all audit fields; client-provided `occurredOn` (expense date) is a calendar date string, not a timestamp, validated against UTC+14 (no India-specific bound). Each group has an IANA `timeZone` used for reports, reminders and "today" boundaries; per-user display uses the device time zone.
 - **IDs:** Firestore auto-IDs for entities; `requestId` is a client-generated UUID v4.
 - **Feature flags:** a server-written `config/flags` document read by clients; no third-party flag service in MVP.

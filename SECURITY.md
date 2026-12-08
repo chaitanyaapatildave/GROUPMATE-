@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Draft v0.1 (Phase 0) |
+| Status | Draft v0.2 (Phase 0, revised after architecture review) |
 | Last updated | 2026-12-08 |
 | Related | [ARCHITECTURE.md](ARCHITECTURE.md), [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md), [API_DESIGN.md](API_DESIGN.md) |
 
@@ -21,13 +21,32 @@
 
 | Surface | Methods | Notes |
 |---|---|---|
-| Mobile | Phone OTP, Google Sign-In, Sign in with Apple (iOS) | Apple sign-in offered on iOS where other third-party logins are offered (App Store guideline) |
+| Mobile (India + global) | **Approved layered strategy (decision D-02):** Google Sign-In (all countries); Sign in with Apple (all countries; required on iOS, optional on Android); email sign-in (passwordless email link preferred, all countries); phone OTP for an **allowlist of countries** — India (+91) only at launch, others added one at a time after cost, fraud and market review. Google and email are presented first (an Indian OTP SMS costs about $0.07) | Phone is never mandatory. Verify the mobile email-link flow after the Firebase Dynamic Links shutdown; fall back to email + password if unsuitable. WhatsApp OTP and passkeys to be evaluated in Phase 4 |
 | Guest web | Firebase Anonymous Auth, bound to a redeemed invitation | Anonymous identity is worthless without a valid invitation; rules grant nothing on auth alone |
-| Admin web | Google Workspace / email sign-in **plus mandatory MFA** | Requires Firebase Authentication with Identity Platform; staff accounts are provisioned manually |
+| Admin web (Phase 4) | Google sign-in restricted to the company Google Workspace domain, with **2-Step Verification enforced by Workspace policy**, plus `platformRole` claim and recent-sign-in check | Staff accounts are provisioned manually. Firebase-native MFA needs Identity Platform (deferred, D-03); re-decided in Phase 4 |
+
+**Tier: standard Firebase Authentication for the MVP** (Identity Platform deferred, decision D-03; analysis in [PHASE_0_REVIEW.md](PHASE_0_REVIEW.md) A-3). Consequences:
+- SMS region policy **is** available and is used.
+- MFA, blocking functions, **App Check enforcement for the Authentication API** and automatic anonymous-user clean-up are **not** available; the compensating controls are listed below.
+- Standard Auth caps verification SMS at 3,000 per day, which also acts as a cost ceiling.
+- No paid upgrade happens without owner approval. The upgrade triggers are listed in A-3.
+
+**Onboarding gate (replaces a blocking function).** A new account starts in `ONBOARDING`. Until the `completeOnboarding` callable records the 18+ declaration, the accepted terms and the allowlist check (§9.1), every callable rejects the user (`ONBOARDING_REQUIRED`) and rules deny all group reads and writes. Accounts still in `ONBOARDING` after 7 days are deleted by a scheduled job.
+
+Identity model:
+
+- The Firebase `uid` is the identity. Phone and email are linkable sign-in methods only; they are never keys in our data and are **not copied into Firestore**.
+- "One account per email"; the account-exists-with-different-credential case is handled with an explicit linking flow.
+- Phone numbers are handled in E.164 format, parsed and validated with a libphonenumber-based package (chosen by Phase 1 ADR); no assumption of 10-digit numbers; country picker defaults from the device locale.
 
 Controls:
 
-- **SMS fraud (toll fraud / SMS pumping):** restrict SMS regions to India (+91) at launch; App Check enforced on Auth where supported; monitor OTP volume per day with alerting; consider OTP rate limits per device.
+- **SMS fraud (toll fraud / SMS pumping) and cost:**
+  - Firebase SMS region policy in **allowlist mode** (`IN` only at launch; new projects default to no regions); `config/auth` and the onboarding server check enforce the same list ([DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) §2.18).
+  - Firebase's own quotas: 150 verification requests per IP per hour; 100 new accounts per IP per hour; 3,000 SMS per day on standard Auth.
+  - Monitoring: OTP volume and the verified/sent success ratio per country (Google treats 70–85% as healthy and under 50% as a sign of pumping), with budget alerts.
+  - Client-side resend cooldown.
+  - App Check for the Auth API is **not** available without Identity Platform. Sustained abuse is an upgrade trigger (D-03).
 - **Account linking:** a user may link phone + Google/Apple to one account; linking requires a fresh sign-in.
 - **Session:** Firebase ID tokens (1 h) with refresh tokens; on account disable/delete, refresh tokens are revoked server-side (`revokeRefreshTokens`) and functions check `auth.token.auth_time` for sensitive operations.
 - **Account enumeration:** sign-in and invitation errors are generic ("This link is not valid or has expired").
@@ -64,7 +83,8 @@ Custom claim `platformRole` set only by a server script run by the owner: `SUPPO
 
 - Helper functions: `isSignedIn()`, `uid()`, `groupDoc(g)`, `roleIn(g)`, `isMember(g)` (role in OWNER/ADMIN/MEMBER), `isActiveGuest(g)` (role GUEST and `guestAccess[uid].expiresAt > request.time`), `isGroupAdmin(g)`.
 - Membership is resolved with one `get()` of `groups/{g}` and `memberRoles[request.auth.uid]`. This is cheap (one document read per evaluation, cached within a request) and is why `memberRoles` is denormalised onto the group.
-- **No client writes** to: `groups/*` root documents, `members`, `expenses`, `revisions`, `balances`, `settlements`, `events`, `activity_logs`, `invitations`, `idempotency_keys`, `subscriptions`, `admin_audit_logs`, `config`.
+- **No client writes** to: `groups/*` root documents, `members`, `expenses`, `revisions`, `ledger_entries`, `balances`, `settlements`, `events`, `activity_logs`, `invitations`, `idempotency_keys`, `processed_events`, `subscriptions`, `admin_audit_logs`, `config`. Clients may read `ledger_entries` of their own group (members and active guests).
+- **Index exemptions** for uid-keyed maps (`memberRoles`, `guestAccess`, `netMinor`) do not affect rules: rules read document fields directly.
 - Direct-write collections (`users/{uid}` limited fields, `tasks`, `polls`, `votes`, `bookings` client fields, `documents` metadata, `devices`, notification `readAt`) validate:
   - **Field allowlist** with `request.resource.data.keys().hasOnly([...])` and `diff().affectedKeys().hasOnly([...])` on update.
   - Types and lengths (`is string`, `size() <= n`), enum membership.
@@ -99,10 +119,10 @@ Every rule has emulator tests in `firebase/tests/` using `@firebase/rules-unit-t
 
 - Paths: `users/{uid}/avatar/{file}`, `groups/{groupId}/documents/{documentId}/{file}`.
 - Rules use `firestore.get()` on the group document to check membership (cross-service rules).
-- Uploads: only members (not guests in MVP); `request.resource.size < 10 MiB`; `contentType` allowlist (`image/jpeg`, `image/png`, `image/webp`, `application/pdf`); file name sanitised; metadata document must exist and be created by the same user (two-step: create metadata → upload → server trigger marks verified).
+- Uploads: only members (guests cannot upload, and cannot read receipts by default); `request.resource.size < 10 MiB`; `contentType` allowlist `image/jpeg`, `image/png`, `image/webp`. **PDFs are not accepted until server-side malware scanning exists.** File name sanitised; the metadata document must exist and be created by the same user (two-step: create metadata → upload → server trigger sanitises and marks `sanitizedAt`).
+- **Server-side sanitisation:** a Storage trigger checks the file signature (magic bytes), **re-encodes the image** (stripping all EXIF/GPS metadata and neutralising polyglot payloads), stores only the sanitised copy and deletes the original. Clients cannot read a document until `sanitizedAt` is set. Client-side stripping is a UX nicety, not a control.
 - No public URLs. Downloads go through the SDK with rules; no long-lived download tokens are stored in Firestore or shared outside the group.
-- A Storage trigger validates the actual file signature (magic bytes) against `contentType` and deletes mismatches. Malware scanning is an open risk (§11).
-- EXIF/GPS metadata is stripped from images client-side before upload where feasible (privacy).
+- Receipts often contain addresses, partial card numbers, GSTINs and phone numbers: they are visible only to full members, follow their expense's retention, and are deleted with the group. Sending a receipt to an AI provider (Phase 3) requires explicit per-upload consent.
 
 ## 6. Guest token security (Phase 2; `CLAIM`/`MEMBER` links in Phase 1)
 
@@ -110,21 +130,33 @@ Every rule has emulator tests in `firebase/tests/` using `@firebase/rules-unit-t
 |---|---|
 | Entropy | 32 random bytes from a CSPRNG (`crypto.randomBytes`), base64url-encoded (43 chars) |
 | Storage | Only `SHA-256(token)` is stored, as the `invitations` document id. A database leak does not reveal usable links |
-| Transport | Link form `https://<guest-host>/join#t=<token>` — token in the **URL fragment**, which browsers do not send to servers or in `Referer` headers. Page sets `Referrer-Policy: no-referrer` and removes the fragment from the address bar after reading it |
-| Redemption | Only via `redeemInvitation` callable (App Check with **replay protection**); constant-time lookup by hash; generic error for unknown/expired/revoked |
+| Hashing rationale | A fast unsalted hash is correct here: salting/slow hashing protects low-entropy secrets (passwords), not 256-bit random tokens. Base64url never contains `/`, so the hash is a valid document id. (A Firestore lookup is not constant-time, and does not need to be: an attacker can only probe hashes of tokens they chose.) |
+| Transport | Link form `https://<guest-host>/join#t=<token>` — token in the **URL fragment**, which browsers do not send to servers or in `Referer` headers. Fragments do remain in browser history (including synced history) and are readable by extensions and by any script on the page, so: the `/join` page loads **no third-party scripts or analytics**; its first script reads the fragment into memory and calls `history.replaceState` before anything else runs; the token is never written to `localStorage`, `sessionStorage` or logs; `Referrer-Policy: no-referrer` |
+| Redemption | Only via `redeemInvitation` callable after an explicit **"Join"** tap (never on page load, so link-preview crawlers cannot consume uses); generic error for unknown/expired/revoked; `request.data` is never logged for invitation callables (redaction helper) |
+| Mobile deep links | App Links / Universal Links deliver the full URL to the app; fragment delivery on both platforms is verified in Phase 1 |
 | Expiry | Link expiry (default 7 days, max 30) **and** separate access expiry after redemption (`guestAccessDays`, 1–30). Rules check `guestAccess[uid].expiresAt > request.time`, so access ends even if no job runs |
-| Revocation | `revokeInvitation` sets status `REVOKED` and removes all uids redeemed through it from `memberRoles`/`guestAccess`/`memberUids` in one transaction — effective on the next rules evaluation |
-| Use limits | `maxUses` (1 for personal/claim links); `useCount` incremented transactionally |
-| Binding | A redeemed guest link binds to the anonymous `uid`; re-opening the link in another browser counts as another use (personal links therefore become `EXHAUSTED`) |
-| Rate limiting | Per-IP and per-uid redemption attempt limits in the function (counter documents with TTL); App Check blocks scripted abuse |
-| Scope | Guests read only their group; guest permissions are an explicit allowlist on the invitation |
-| Audit | Create, redeem, revoke all logged to `activity_logs` |
+| Revocation | `revokeInvitation` sets status `REVOKED` and removes all uids redeemed through it from `memberRoles`/`guestAccess`/`memberUids` in one transaction — effective on the next rules evaluation. The server also revokes those anonymous users' refresh tokens and deletes the anonymous accounts. The guest web app uses Firestore's **memory-only cache**, so no group data persists in the browser after the tab closes |
+| Use limits and binding | Guest links are always **personal** (`targetMemberId` required; no group-wide guest links). `maxUses` default 5, max 10; `useCount` incremented transactionally. Each redemption **supersedes** the previous session for that member slot (previous anonymous uid removed and deleted, `GUEST_DEVICE_CHANGED` logged, organizer notified in Phase 2). A guest who loses browser storage can re-open the same link; a leaked link yields at most one active, visible session at a time. `CLAIM` links stay single-use |
+| Rate limiting | Per-uid and per-invitation counters in the function (counter documents with TTL). **No per-IP counters are stored** (unreliable behind Google's front end, and IPs are personal data). Since anonymous uids are free to mint, limits are backed by App Check on Functions (App Check for the Auth API needs Identity Platform, deferred), Firebase Auth's own quotas (100 new accounts per IP per hour), server-side deletion of guest anonymous users (on supersession, revocation, expiry, plus a 30-day sweep), `maxInstances` caps and budget alerts |
+| Session theft (XSS) | The guest's Firebase session is in IndexedDB; protection relies on the CSP below, short access expiry and revocation |
+| Scope | Guests read only their group; guest permissions are an explicit allowlist on the invitation; no access to receipts or invitations |
+| Audit | Create, redeem, supersede, revoke all logged to `activity_logs` |
+
+**Content Security Policy for the static-export web apps.** Static export has no per-request server, so nonce-based CSP is impossible, and Next.js emits inline bootstrap scripts. A build step computes SHA-256 hashes of every inline script per exported page and writes them into the Hosting headers in `firebase.json`:
+
+```
+default-src 'self'; script-src 'self' 'sha256-…' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/;
+connect-src 'self' <this project's Firebase/Functions endpoints only>; frame-src https://www.google.com/recaptcha/;
+img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
+```
+
+No `'unsafe-inline'`, no wildcard Google domains. Verified with a CSP evaluator in CI; `require-trusted-types-for 'script'` added once compatible. If hashing proves impractical, the guest portal moves to a runtime that supports nonces (Firebase App Hosting) by ADR.
 
 ## 7. Firebase App Check
 
 - Providers: **Play Integrity** (Android), **App Attest** with DeviceCheck fallback (iOS), **reCAPTCHA Enterprise** (web).
-- Enforcement: callable functions (`enforceAppCheck: true`), Firestore, Storage, and Authentication where supported.
-- **Replay protection** (`consumeAppCheckToken`) on high-value one-shot endpoints: `redeemInvitation`, `createInvitation`, `requestAccountDeletion`.
+- Enforcement: callable functions (`enforceAppCheck: true`), Firestore and Storage. **Not** the Authentication API: that requires Identity Platform, which is deferred (D-03).
+- **Replay protection** (`consumeAppCheckToken`) on high-value one-shot endpoints: `redeemInvitation`, `createInvitation`, `requestAccountDeletion`. The client requests a *limited-use* App Check token only for these calls (on the web each one costs a reCAPTCHA assessment). This stops replay of a captured request attestation; it does **not** limit reuse of an invitation token — `maxUses`/`useCount` do that. Both are required.
 - Rollout: monitor-only in dev → enforced in staging → enforced in prod from first public release. Debug tokens only in local/dev, never committed.
 - App Check is an abuse-reduction measure, not authentication; all authorisation checks remain.
 
@@ -137,14 +169,62 @@ Every rule has emulator tests in `firebase/tests/` using `@firebase/rules-unit-t
 
 ## 9. Data privacy
 
-- **Law:** design to comply with India's Digital Personal Data Protection Act, 2023 and its Rules. Obligations (notice, consent, purpose limitation, data principal rights, breach notification, retention) must be confirmed with legal counsel before launch — this document is not legal advice.
-- **Data inventory (MVP):** phone number or email (auth), display name, avatar, optional UPI ID, group content (expense titles, notes, amounts). No contacts upload, no location, no government IDs.
+This section is a design baseline, not legal advice. Obligations must be confirmed with legal counsel before launch.
+
+- **Jurisdictions (decision D-04):** India's Digital Personal Data Protection Act, 2023 and its Rules apply from day one (notice, consent, purpose limitation, data principal rights, breach notification, retention). **India first**, with international expansion in stages. At launch, app-store distribution is limited to India and phone OTP to +91. Google, Apple and email sign-in and the guest web portal remain technically reachable from abroad, so legal review must confirm the position on incidental non-Indian users. Before opening to EU/UK residents, a GDPR / UK GDPR baseline is required:
+  - records of processing
+  - a DPIA for financial and receipt data
+  - consent mode for analytics
+  - a data-subject-request process (one-month deadline)
+  - 72-hour breach notification
+  - an EU representative if required
+  - **transfer safeguards**: no EU adequacy decision exists for India, so processing in `asia-south1` relies on Standard Contractual Clauses (verify Google Cloud's data processing terms) plus a transfer impact assessment.
+- **Children (decision D-05):** DPDP treats under-18s as children (verifiable parental consent required; tracking and behavioural monitoring restricted). **18+ only at the initial launch**. Requirements are in §9.1.
+- **Data inventory (MVP):**
+  - *Firebase Auth only:* phone number or email (not copied into Firestore).
+  - *Firestore:* display name, avatar, optional UPI ID, group content (expense titles, notes, amounts; free text may itself contain personal data).
+  - *Platform-collected:* FCM device tokens; client IP and user agent in Cloud Functions / Cloud Run request logs; device data in Crashlytics; app-instance identifiers in Analytics.
+  - No contacts upload, no location, no government IDs.
+  - `uid` is treated as pseudonymous personal data.
+- **Placeholder members (P-4):** names entered by other users about people who have not joined. Store a display name only (never phone, email or contacts). Placeholders can be renamed and removed at zero balance; once claimed, the person controls the profile. A support process pseudonymises a non-user's name on request.
 - **Visibility:** phone numbers and emails are never shown to other members. UPI ID is shared to groups only with explicit opt-in.
 - **Contact discovery:** not in MVP. Inviting is by link only, avoiding bulk upload of address books.
-- **User rights:** view/export own data (Phase 2 export), correct profile, delete account. Deletion: profile and identifiers deleted; shared financial records retained with pseudonymised member entries (see [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) §6). The user is told this before confirming deletion.
-- **Children:** service not directed at children; age gate at sign-up per DPDP requirements (to confirm with counsel).
-- **Analytics:** no PII in analytics events; analytics consent where required; no advertising SDKs in MVP.
-- **Logs:** no names, phone numbers, emails, UPI IDs, tokens or free-text notes in server logs or Crashlytics custom keys.
+- **User rights:** view/export own data (Phase 2 export), correct profile, delete account.
+- **Account deletion (P-3):**
+  - **In-app deletion** (required by Apple and Google) **plus a web page** to request deletion (required by Google Play), hosted on the guest host with sign-in required.
+  - Before confirming, the user is told that shared financial records and free text in shared groups remain, pseudonymised, and that backups expire within 35 days.
+  - Owned groups must be transferred; otherwise ownership auto-transfers to the longest-standing ADMIN, else MEMBER (logged). A group with no other user members is deleted with the account.
+  - Completed within 30 days: Auth user deleted, tokens revoked, avatar, devices and notifications deleted, member documents pseudonymised. See [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) §6.
+- **Analytics:** no PII in analytics events; advertising-ID collection disabled; analytics consent mode where required; no advertising SDKs.
+- **Logs:** no names, phone numbers, emails, UPI IDs, tokens or free-text notes in server logs or Crashlytics custom keys. Platform request logs (IP, user agent) kept at the default 30-day retention, with access restricted by IAM.
+
+### 9.1 Age eligibility (decision D-05)
+
+**A self-declared age does not by itself guarantee legal compliance.** It is a reasonable first measure that reduces, but does not eliminate, the risk of processing children's data. Every item marked ⚖ needs legal review before launch.
+
+**Eligibility**
+- The service is for users aged **18 or older** at the initial launch. This applies to app accounts and to guest-portal users.
+- Terms of service and the privacy notice state the age requirement.
+
+**Age declaration (onboarding, after first sign-in)**
+- A **neutral age screen** asks for month and year of birth. No default value, no pre-ticked box, and no hint of the required age, so the answer is not steered.
+- The app computes whether the user is 18+ and sends only that result. The **birth date is neither stored nor sent**.
+- The server records `ageConfirmedAdult`, `ageDeclaredAt`, `termsVersion` and `privacyPolicyVersion` through `completeOnboarding`. Until then the account is in `ONBOARDING` and cannot use the service.
+- ⚖ Whether a self-declaration is sufficient under the DPDP Act and Rules, and whether stronger age assurance is needed.
+
+**Account handling**
+- **Declares under 18:** sign-up stops with a neutral message; the Firebase Auth account is deleted immediately and no profile is created. The device keeps a local flag to discourage instant retries. This is friction, not a security control.
+- **Reported or discovered underage user:** support suspends the account (sign-in blocked, refresh tokens revoked) and starts the deletion flow (§9 account deletion). Shared financial records in groups are pseudonymised as for any deletion. ⚖ Retention of minimal records of the report.
+- **Placeholder members:** adults may add placeholders such as family members, who may be minors. The UI advises using a nickname or first name only; placeholders hold a display name and nothing else. ⚖ A minor's name entered by an adult is still a child's personal data; legal review must decide whether this is acceptable without parental consent.
+- **Guest portal:** the Join screen requires the same 18+ confirmation before redemption; it is recorded on the redemption (`invitations/{hash}/redemptions/{uid}.ageConfirmedAt`).
+- **Re-verification:** none at launch. Existing users are asked again only if the policy version changes.
+
+**Store and platform settings**
+- Google Play target audience: 18+.
+- Apple age rating: consistent with an adult-only finance/productivity app, using the currently available rating options (verify at submission). ⚖
+- No advertising SDKs and no behavioural tracking, which also avoids the DPDP restrictions on tracking children if a minor slips through.
+
+**Data retained:** the boolean declaration, its timestamp and the policy version, for the life of the account. ⚖ Retention after deletion.
 
 ## 10. Financial data protection
 
@@ -153,15 +233,16 @@ Every rule has emulator tests in `firebase/tests/` using `@firebase/rules-unit-t
 | Server-only financial writes | Rules deny; callables are the only path |
 | Integer money | `int` minor units, range-checked; `BigInt` for intermediate products |
 | Deterministic computation | Pure `ledger/` module; golden test vectors shared with Dart |
-| Invariants asserted in transaction | Σ payers = Σ allocations = amount; Σ group net = 0; transaction aborts otherwise |
+| Invariants asserted in transaction | Σ payers/receivers = Σ allocations = amount; every journal entry Σ = 0; Σ group net = 0; balances stay within safe-integer range; refunds ≤ original; transaction aborts otherwise |
+| Immutable journal | Every balance change is one `ledger_entries` document with a deterministic id (`create()` fails on duplicates, so an effect cannot be applied twice), a contiguous per-group `seq` and a SHA-256 hash chain (tamper evidence). Edits and voids reverse the **stored** effect, never a recomputation |
 | Optimistic concurrency | `expectedVersion` on edits; stale writes rejected |
 | Idempotency | Mandatory `requestId`; replay returns original result; key reuse with different payload rejected |
 | Immutable history | `revisions`, settlement `events`, `activity_logs`; no update/delete path exists |
 | No hard delete | Expenses are voided, settlements cancelled/rejected/reversed |
 | Payment proof | UPI intent launch, app switch or user-entered UTR is **never** proof. Only receiver confirmation (or audited admin-on-behalf for placeholders) changes balances |
-| Reconciliation | Scheduled recomputation; mismatch freezes group writes and alerts |
+| Reconciliation | Incremental journal-integrity and source-integrity checks; mismatch freezes group writes and alerts; recovery only by appending zero-sum `ADJUSTMENT` entries with two staff approvals ([DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) §3.8–3.9) |
 | No money custody | GROUPMATE+ does not hold, move or settle funds; no payment credentials stored. Any future in-app payments require a regulated payment partner and a new security review |
-| Backups | Prod: Point-in-time recovery + scheduled exports to a restricted bucket |
+| Backups | Prod: point-in-time recovery (7 days) + daily managed backups/exports retained 35 days, with a copy in `asia-south2`; restore drill before launch |
 
 ## 11. Threat model
 
@@ -173,18 +254,19 @@ STRIDE-style summary of the main threats for MVP and Phase 2.
 | T2 | Fake payment claim | Debtor records settlement and claims UPI paid | Settlement stays `PENDING_CONFIRMATION` until receiver confirms | Low; social disputes remain |
 | T3 | Duplicate expenses from retries/offline queue | Network retry, double tap | `requestId` idempotency in the same transaction | Low |
 | T4 | Lost update on concurrent edits | Two admins edit same expense | `expectedVersion` check | Low |
-| T5 | Guest link leak (forwarded, screenshot, chat preview) | Link shared beyond intended person | Short expiry, max uses, access expiry, revocation, fragment-based token, read-mostly guest scope | Medium — inherent to link sharing; UI explains it |
+| T5 | Guest link leak (forwarded, screenshot, chat preview) | Link shared beyond intended person | Personal links only; each redemption supersedes the previous session and is logged; short expiry, max uses, access expiry, revocation, fragment-based token, explicit Join tap, read-mostly guest scope | Medium — inherent to link sharing; leaks become visible; UI explains it |
 | T6 | Invitation brute force | Guessing tokens | 256-bit tokens, App Check, rate limits, hashed storage | Very low |
 | T7 | Removed member keeps access | Cached client, stale role | Rules read `memberRoles` live; server removes uid on removal | Low (cached offline data remains on their device) |
 | T8 | SMS pumping / OTP cost abuse | Automated OTP requests | Region restriction, App Check, quotas, alerts | Medium |
-| T9 | Malicious file upload | Malware or disguised file in receipts | MIME allowlist, size cap, magic-byte check, no public URLs | Medium until malware scanning is added |
+| T9 | Malicious file upload | Malware or disguised file in receipts | Images only, size cap, magic-byte check, server-side re-encoding, no public URLs; PDFs blocked until malware scanning exists | Low–medium |
 | T10 | Staff misuse | Support account browses data | MFA, least privilege claims, reason-required audited access, no ledger write APIs | Low–medium |
 | T11 | Compromised CI/deploy | Stolen deploy credentials | Workload Identity Federation, protected branches, required reviews, no long-lived keys | Low–medium |
 | T12 | Data exposure via over-broad reads | Rules allowing collection-wide queries | Rules tests for list queries; group-scoped paths | Low |
-| T13 | XSS in web portal | User-generated titles/notes | React escaping, strict CSP, no `dangerouslySetInnerHTML` | Low |
-| T14 | Ledger corruption bug | Code defect | Pure ledger module, property-based tests, invariant asserts, reconciliation job, PITR | Low–medium |
+| T13 | XSS in web portal (could steal the guest's IndexedDB session) | User-generated titles/notes, compromised third-party script | React escaping, hash-based CSP without `'unsafe-inline'`, no third-party scripts on `/join`, no `dangerouslySetInnerHTML`, short guest access | Low–medium (until CSP verified in CI) |
+| T14 | Ledger corruption bug | Code defect | Pure ledger module, versioned algorithm, property-based tests, invariant asserts, immutable journal, two-way reconciliation, PITR + backups | Low–medium |
+| T17 | Effect applied twice / edit drift | Retry bug, recomputing an old effect with new code | Deterministic journal ids with `create()`; idempotency records; edits reverse stored effects; `algorithmVersion` | Low |
 | T15 | Social engineering via UPI ID swap | Attacker changes UPI ID before a payment | UPI ID changes logged in activity; app shows "UPI ID changed recently" warning for 48 h | Medium |
-| T16 | Denial of wallet (cost) | Abuse of callables/reads | App Check, per-user rate limits, budget alerts, max instances on functions | Medium |
+| T16 | Denial of wallet (cost) | Abuse of callables/reads, mass anonymous sign-ups, SMS to expensive destinations | App Check on Functions/Firestore/Storage (not the Auth API without Identity Platform), per-user and per-invitation limits, Auth quotas, SMS country allowlist, 3,000 SMS/day cap, budget alerts, max instances on functions | Medium |
 
 ## 12. Security process
 

@@ -34,8 +34,8 @@ GROUPMATE-PLUS/
 │   └── admin_web/       # Next.js admin panel
 ├── functions/           # Cloud Functions (TypeScript); src/ledger is pure money math
 ├── firebase/            # firestore.rules, storage.rules, indexes, rules tests
+├── contracts/           # currencies.json, error-codes.json, ledger-vectors/ (shared by all apps)
 ├── tests/
-│   ├── contracts/ledger # golden vectors shared by Dart and TS
 │   └── e2e/
 ├── scripts/             # dev tooling only
 ├── docs/                # ADRs and diagrams
@@ -99,6 +99,7 @@ Firebase projects are created manually by the project owner. Never commit servic
 | [API_DESIGN.md](API_DESIGN.md) | Callable functions, validation, errors, idempotency, examples |
 | [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) | Phases 0–5 and testing milestones |
 | [CLAUDE.md](CLAUDE.md) | Rules and conventions for Claude Code sessions and contributors |
+| [PHASE_0_REVIEW.md](PHASE_0_REVIEW.md) | Architecture review: findings, priorities, decisions pending owner approval |
 
 ## License
 

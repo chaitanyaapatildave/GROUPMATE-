@@ -4,7 +4,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Draft v0.1 (Phase 0) |
+| Status | Draft v0.2 (Phase 0, revised after architecture review) |
 | Last updated | 2026-12-08 |
 | Owner | Product / Founding team |
 | Related | [ARCHITECTURE.md](ARCHITECTURE.md), [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md), [SECURITY.md](SECURITY.md), [API_DESIGN.md](API_DESIGN.md), [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) |
@@ -32,7 +32,7 @@ Platforms:
 | Roommates / flatmates | 2–6 people, ongoing | Rent, utilities, groceries, recurring chores |
 | Families | 3–20 people, events | Weddings, festivals, pilgrimages, shared purchases |
 | Office teams | 5–30 people | Team outings, farewell gifts, offsites, lunch pools |
-| Event organizers | 10–50+ people | Collect contributions, pay vendors, track deposits and refunds |
+| Event organizers | 10–50 people (MVP cap; larger events need a different model, Phase 4+) | Collect contributions, pay vendors, track deposits and refunds |
 
 Primary launch persona: **the "group organizer"** — the one person in the group who ends up booking, paying, chasing and reconciling. Secondary persona: **the casual participant** who wants to see what they owe and pay it with minimum effort, ideally without installing anything (served by the Guest Web Portal).
 
@@ -49,7 +49,7 @@ Primary launch persona: **the "group organizer"** — the one person in the grou
 
 | Module | Description | Phase |
 |---|---|---|
-| Accounts & profiles | Phone OTP, Google, Sign in with Apple; display name, avatar, optional UPI ID | 1 |
+| Accounts & profiles | Google, Sign in with Apple, email, phone OTP (country allowlist); display name, avatar, optional UPI ID | 1 |
 | Groups & members | Create groups, roles, invite via link, placeholder members for people not on the app | 1 |
 | Expense ledger | Equal, unequal (exact amounts), percentage and custom (weighted shares) splits; multiple payers | 1 |
 | Refunds | Refunds linked to original expenses or bookings, credited back to the original beneficiaries | 1 |
@@ -76,14 +76,16 @@ Primary launch persona: **the "group organizer"** — the one person in the grou
 ### In scope
 
 - Mobile app (Android first, iOS in parallel from the same Flutter codebase).
-- Sign-in: phone OTP (India, +91 only at launch), Google Sign-In; Sign in with Apple on iOS.
+- Sign-in (decision D-02): Google Sign-In, Sign in with Apple and email sign-in in all countries; phone OTP through an extendable country allowlist, India (+91) only at launch. Firebase UID is the identity. Standard Firebase Authentication tier (Identity Platform deferred, D-03).
+- Eligibility (decision D-05): users must be 18+ at the initial launch; neutral age declaration during onboarding ([SECURITY.md](SECURITY.md) §9.1). A self-declaration is not by itself a guarantee of legal compliance; legal review is pending.
+- Launch market (decision D-04): India first; international expansion in stages; EU/UK only after GDPR work.
 - Groups: create, rename, archive; roles OWNER / ADMIN / MEMBER.
 - Members: invite registered users via expiring, revocable invite link; add **placeholder members** (name only) who can later claim their slot.
 - Expenses in the **group base currency** (default INR) with:
   - Equal split, unequal (exact) split, percentage split, custom (weighted shares) split.
   - One or more payers.
   - Category, note, date.
-- Refunds linked to an original expense.
+- Refunds linked to an original expense (positive amounts, explicit reference to the original and its version, credited back in proportion to the original split by default, never exceeding the original).
 - Expense edit and void with full revision history.
 - Net balances, per-member breakdown, simplified settlement suggestions.
 - Settlement flow: record → receiver confirms/rejects. Optional UPI deep link to open a UPI app; marked **unconfirmed** until the receiver confirms.
@@ -99,9 +101,9 @@ Multi-currency expenses (schema-ready, UI disabled), Guest Web Portal, tasks, po
 
 | Limit | Value | Reason |
 |---|---|---|
-| Members per group | 50 | Keeps group document and balance document well under Firestore's 1 MiB limit; keeps security-rule lookups cheap |
+| Members per group | 50 | A **product** limit (UX, notification and listener fan-out, balance-document write rate). Document size is not the constraint: the schema supports 200 without change, and the cap can be raised by config after measurement |
 | Participants per expense | 50 | Same |
-| Max single expense | ₹1,00,00,00,000 (10¹¹ paise) | Keeps all intermediate arithmetic far inside safe integer range (see [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) §3) |
+| Max single expense | ₹1,00,00,00,000 (10¹¹ paise); other currencies per `contracts/currencies.json` (all ≤ 10¹³ minor units) | Keeps balances exact on every platform (see [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) §3) |
 | Groups per user | 200 | Abuse control |
 
 ## 6. Financial requirements (binding on all phases)
@@ -110,9 +112,10 @@ Multi-currency expenses (schema-ready, UI disabled), Guest Web Portal, tasks, po
 2. All financial mutations are **validated and computed on the server** (Cloud Functions). Clients may compute previews; the server result is authoritative.
 3. Split calculation is **deterministic**: the same input always yields the same per-member amounts on every platform. Rounding remainders are allocated by a documented rule and **recorded** on each allocation.
 4. For every group, the sum of all member net balances is **exactly zero** in minor units. Any rounding adjustment is explicitly recorded on the allocation that absorbed it, never left as an unexplained residue.
-5. Every financial change (create, edit, void, refund, settlement state change) produces an immutable audit record.
-6. A UPI link click, app switch or "I've paid" tap is **not proof of payment**. A settlement only affects balances after the receiving member (or an authorised group admin, with audit) confirms it.
-7. Financial operations are **idempotent**: a retried request never creates a duplicate expense or settlement.
+5. Every financial change (create, edit, void, refund, settlement state change) produces an immutable audit record, and every change to balances is one immutable, sequenced, hash-chained ledger-journal entry that can never be applied twice.
+6. Refunds are never stored as negative expenses: they reference the original transaction and its version, and cannot exceed it.
+7. A UPI link click, app switch or "I've paid" tap is **not proof of payment**. A settlement only affects balances after the receiving member (or an authorised group admin, with audit) confirms it.
+8. Financial operations are **idempotent**: a retried request never creates a duplicate expense or settlement.
 
 ## 7. Non-functional requirements
 
@@ -120,11 +123,11 @@ Multi-currency expenses (schema-ready, UI disabled), Guest Web Portal, tasks, po
 |---|---|
 | Performance | Group home screen renders from cache in < 1 s on a mid-range Android device; expense creation round-trip p95 < 2 s on 4G |
 | Availability | Rely on Firebase SLAs; app remains usable read-only offline |
-| Data residency | Primary Firestore/Functions/Storage region `asia-south1` (Mumbai) — see open question Q1 |
+| Data residency | `asia-south1` (Mumbai) is the approved planned production region for Firestore, Functions and Storage (decision D-01, [ARCHITECTURE.md](ARCHITECTURE.md) §6). Global users accept roughly +100–250 ms per save (unmeasured), hidden by offline-first UI |
 | Security | Least privilege rules, App Check enforced, no secrets in clients; see [SECURITY.md](SECURITY.md) |
-| Privacy | Comply with India's Digital Personal Data Protection Act, 2023 and applicable Rules; data minimisation; phone numbers never shown to other members by default |
+| Privacy | Comply with India's Digital Personal Data Protection Act, 2023 and applicable Rules; GDPR baseline before opening to EU/UK users (Q8); 18+ at launch; data minimisation; phone numbers never stored in Firestore or shown to other members |
 | Accessibility | Material 3 components, dynamic type, TalkBack/VoiceOver labels, minimum 48dp touch targets, WCAG 2.1 AA contrast on web |
-| Localisation | English at launch; architecture ready for Hindi and other Indian languages (ARB files, no hard-coded strings); Indian number grouping (₹1,23,456.78) |
+| Localisation | English at launch; architecture ready for Hindi, other Indian languages and international locales (ARB files, no hard-coded strings, directional layout for future RTL); number and currency formatting from the user's locale (₹1,23,456.78 for `en-IN`, $123,456.78 for `en-US`); group time zone for reports and reminders |
 | Device support | Android 8.0+ (API 26), iOS 15+ (to confirm against Flutter's current minimums at Phase 1 start) |
 | Low-end devices | APK size budget and cold-start budget set in Phase 1; avoid heavy dependencies |
 | Observability | Crash reporting, structured server logs with no PII, ledger reconciliation alerts |
@@ -188,16 +191,22 @@ This comparison is based on publicly known positioning of each product as of Pha
 | A6 | Users will pay for a premium tier, and which features justify it | Phase 5 pricing experiments; willingness-to-pay survey |
 | A7 | Groups are willing to switch from an existing app mid-relationship | Import tool demand; win-loss interviews |
 | A8 | 50-member cap fits MVP target segments | Group size distribution after launch |
-| A9 | Phone OTP is the preferred sign-in method for the target audience | Sign-in method split; OTP cost vs conversion |
+| A9 | Phone OTP is the preferred sign-in method in India, while Google/Apple/email are sufficient elsewhere | Sign-in method split by country; OTP cost vs conversion |
 
 ## 10. Open product questions
 
 | # | Question | Owner |
 |---|---|---|
-| Q1 | Confirm `asia-south1` as the single Firestore region (location is permanent once chosen) | Architecture + legal |
+| Q1 | ~~Confirm `asia-south1` as the single Firestore region~~ **Decided (D-01): approved** | Architecture + legal |
 | Q2 | Should group admins be able to confirm settlements on behalf of a placeholder member? (Proposed: yes, audited) | Product |
 | Q3 | Should debt simplification be on by default? (Proposed: on, with per-group toggle) | Product |
 | Q4 | Guest permissions: view-only, or allowed to add expenses? (Proposed: view + confirm/record own settlements; adding expenses is a per-invite option) | Product + Security |
 | Q5 | Retention period for financial records after account deletion | Legal |
 | Q6 | Brand/domain names for guest portal and admin panel | Founders |
 | Q7 | FX rate source for Phase 2 (manual entry only vs. a rate provider) | Product + Engineering |
+| Q8 | ~~Launch markets~~ **Decided (D-04):** India first; staged expansion; EU/UK after GDPR work | Founders + legal |
+| Q9 | ~~Minimum age~~ **Decided (D-05):** 18+ at initial launch; **legal review pending** | Founders + legal |
+| Q10 | Identity Platform upgrade — **Deferred (D-03)**; standard Firebase Auth recommended for MVP; upgrade only on a documented trigger with owner approval | Founders + Engineering |
+| Q11 | ~~Rounding tie-break~~ **Decided (D-06):** per-group allocation-sequence rotation | Product + Engineering |
+
+Review findings, the decision log (D-01 … D-06) and recommendations are in [PHASE_0_REVIEW.md](PHASE_0_REVIEW.md).
