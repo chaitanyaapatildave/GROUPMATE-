@@ -295,7 +295,8 @@ Guest browser → /join (no third-party scripts) reads fragment, history.replace
              → anonymous sign-in → user taps "Join" → redeemInvitation(token)
              → server binds anon uid to the member slot, superseding any previous guest uid
                (previous uid removed + its anonymous account deleted, GUEST_DEVICE_CHANGED logged)
-             → group.memberRoles[uid] = GUEST, guestAccess[uid].expiresAt → guest reads allowed subset
+             → group.memberRoles[uid] = GUEST, guestAccess[uid].expiresAt (never memberUids, ADR 0007)
+             → guest reads allowed subset by direct get; guests cannot list groups
 Revocation → revokeInvitation → server removes uid from group maps, revokes and deletes the
              anonymous user; rules deny immediately; guest web uses a memory-only Firestore cache
 ```

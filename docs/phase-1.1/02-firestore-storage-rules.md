@@ -9,7 +9,7 @@
 | Path | Phase | Client read | Client write | Notes for rules |
 |---|---|---|---|---|
 | `users/{uid}` | 1 | Own doc only | **None.** Server-written via `completeOnboarding` and `updateProfile` (P11-D6 approved, [ADR 0003](../adr/0003-server-written-profiles-and-avatars.md)) | `avatarUrl` is reserved and never set in the MVP (P11-D7) |
-| `groups/{g}` | 1 | `get` if member; `list` only with `where memberUids array-contains uid` | None | `allow list` checks `request.auth.uid in resource.data.memberUids`; `get` checks `memberRoles[uid]`. The server keeps both in sync (invariant) |
+| `groups/{g}` | 1 | `get` if member; `list` only with `where memberUids array-contains uid` | None | `allow list` checks `request.auth.uid in resource.data.memberUids` and that the caller is not an anonymous (guest) user; `get` checks `memberRoles[uid]`. `memberUids` holds OWNER, ADMIN and MEMBER uids only, never guests ([ADR 0007](../adr/0007-memberuids-excludes-guests.md)); the server keeps it equal to those `memberRoles` entries (invariant) |
 | `groups/{g}/members/{m}` | 1 | Member | None | |
 | `groups/{g}/expenses/{e}` | 1 | Member | None | |
 | `…/expenses/{e}/revisions/{n}` | 1 | Member | None | |
@@ -45,7 +45,7 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // helpers: isSignedIn(), uid(), groupData(g), roleIn(g), isMember(g), isGroupAdmin(g)
+    // helpers: isSignedIn(), uid(), isNonAnonymous(), groupData(g), roleIn(g), isMember(g), isGroupAdmin(g)
     match /{document=**} { allow read, write: if false; }   // explicit deny-all base
 
     match /config/auth            { allow get: if true; }
@@ -53,7 +53,7 @@ service cloud.firestore {
     match /users/{userId}         { allow get: if isSignedIn() && uid() == userId; }
     match /groups/{g} {
       allow get:  if isMember(g);
-      allow list: if isSignedIn() && uid() in resource.data.memberUids;
+      allow list: if isSignedIn() && isNonAnonymous() && uid() in resource.data.memberUids;
 
       // One explicit match per Phase 1 subcollection. No recursive wildcard.
       match /members/{memberId}            { allow read: if isMember(g); }

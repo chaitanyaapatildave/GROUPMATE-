@@ -7,7 +7,7 @@ GROUPMATE+ is an India-first group management platform. Friends, families, roomm
 **Status:** Phase 1 ([DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md); numbering per [ADR 0001](docs/adr/0001-phase-numbering.md)).
 
 - **Milestone 1.0, Mobile UI foundation — done.** The Flutter app in [`apps/mobile`](apps/mobile/README.md) (Android and iOS) has the splash, welcome, login, sign-up and home dashboard screens. It runs on a device or emulator, but it has no backend: sign-in buttons are disabled, forms only validate input locally, nothing is sent or stored, and the dashboard shows empty states.
-- **Milestone 1.1, Backend and Firebase foundation — planned and approved, not implemented.** The plan is in [docs/phase-1.1/](docs/phase-1.1/README.md) and the decisions in [docs/adr/](docs/adr/). There is no Firebase integration in the app, no `functions/` or `firebase/` folder and no `firebase.json`, and no Firebase project or other cloud resource has been created.
+- **Milestone 1.1, Backend and Firebase foundation — in progress, local only.** The plan is in [docs/phase-1.1/](docs/phase-1.1/README.md) and the decisions in [docs/adr/](docs/adr/). Done so far: shared contracts (`contracts/`), the emulator-only `firebase.json` and `.firebaserc` (`demo-groupmate`), and Firestore and Storage security rules with emulator tests (`firebase/`). There is no `functions/` folder yet, no Firebase integration in the app, and no Firebase project or other cloud resource has been created.
 - The guest web portal and admin panel do not exist yet (Phases 2 and 4).
 
 ## Platforms

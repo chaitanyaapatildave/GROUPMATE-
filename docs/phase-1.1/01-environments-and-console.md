@@ -126,7 +126,7 @@ The owner tests on a physical device (SM A546E). A physical device cannot reach 
 | M8 | App Check: register apps, add debug tokens (never committed), keep monitor mode | 04 | M6 |
 | M9 | Authentication (Phase 1.2): SMS region policy allowlist `IN` **first**, then providers (Google; email link; phone; Apple once an Apple Developer account exists) | 1.2 | M6, Hosting (M10), Apple account |
 | M10 | Enable Hosting (default site) for the email-link domain | 1.2 email link | M2 |
-| M11 | TTL policies on the collections listed in §3 | Cost/cleanup | First deploy of functions that write them |
+| M11 | TTL policies on the collections listed in §3. The three Phase 1 policies are declared in `firebase/firestore.indexes.json` (`"ttl": true` field overrides) and are applied by the first `firebase deploy --only firestore:indexes` to a real project; no console step. `notifications.expiresAt` is added with Phase 2. Confirm TTL is offered in `asia-south1` first (05 §3, §5) | Cost/cleanup | M4; first deploy of functions that write them |
 | M12 | Play Console app + Play Integrity linking | App Check (Android, non-debug) | Play developer account (one-time fee) |
 | M13 | Apple Developer Program, App Attest capability, APNs key uploaded to Firebase | iOS App Check, phone OTP, Apple sign-in | Apple account (annual fee), macOS |
 | M14 | Staging/prod: repeat M2–M13; prod adds PITR, scheduled backups, export job to `asia-south2` | Beta/launch | Later phases |

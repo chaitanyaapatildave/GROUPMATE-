@@ -22,6 +22,7 @@ Milestone numbers in this plan predate [ADR 0001](../adr/0001-phase-numbering.md
 | P11-D12 | New collections | **Approved.** `rate_limits` and `processed_events` schemas defined | DATABASE_SCHEMA §2.20, §2.21; API_DESIGN §10; SECURITY §4.1 |
 | P11-D13 | Functions runtime | **Approved with modification.** Node 22 is not assumed. When the functions skeleton is built, verify Cloud Functions support for Node 24 and prefer it; otherwise use Node 22 with a dated upgrade task before its end of life | ARCHITECTURE §6, API_DESIGN §1, DEVELOPMENT_ROADMAP 1.1 |
 | P11-D14 | Google Analytics | **Approved.** Off in dev and staging; prod decided with a privacy review | DEVELOPMENT_ROADMAP 1.1 (dev project creation) |
+| P11-D15 | Guests in `memberUids` | **Approved** (owner, in chat, 2026-12-13, raised in the step 5 review). `memberUids` holds OWNER, ADMIN and MEMBER uids only; guests never appear in it and cannot list groups. Guest records, `memberRoles`/`guestAccess` and the invitation-token flow are unchanged | ADR 0007; DATABASE_SCHEMA §2.0, §2.2; SECURITY §4.1, §6; ARCHITECTURE §7.4 |
 
 ### 1.1 Open proposals (not approved)
 
@@ -59,3 +60,4 @@ Written in step 1 after approval. The numbering differs from the earlier proposa
 | [0004-vitest-test-runner.md](../adr/0004-vitest-test-runner.md) | P11-D8 |
 | [0005-account-deletion-and-cleanup-jobs.md](../adr/0005-account-deletion-and-cleanup-jobs.md) | P11-D9 |
 | [0006-backup-and-second-region-export.md](../adr/0006-backup-and-second-region-export.md) | P11-D11 |
+| [0007-memberuids-excludes-guests.md](../adr/0007-memberuids-excludes-guests.md) | P11-D15 |

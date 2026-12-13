@@ -68,7 +68,7 @@ config/{docId}                                     writer: server / console
 
 **Relationship rules**
 
-- A `group` has many `members`; a `user` can be a member of many groups. The many-to-many link is the member document plus the denormalised `memberUids` / `memberRoles` on the group.
+- A `group` has many `members`; a `user` can be a member of many groups. The many-to-many link is the member document plus the denormalised `memberUids` (OWNER, ADMIN and MEMBER only) and `memberRoles` (every role, including `GUEST`) on the group ([ADR 0007](docs/adr/0007-memberuids-excludes-guests.md)).
 - An `expense` belongs to one group and references members by `memberId`. Its per-member split rows (the `expense_splits` module) are **embedded** in the expense as `allocations` — see §2.5 for why.
 - A `refund` is an expense-collection document with `kind: "REFUND"`, positive amounts, `receivers` instead of `payers`, and a required `refundOf` reference (original expense or booking, with version). Amounts are never stored negative.
 - Every financial effect on balances is one immutable `ledger_entries` document; `balances/current` is a cache of the journal.
@@ -113,8 +113,8 @@ Phone numbers and email addresses are **not** stored in Firestore. They live onl
 | `dataRegion` | string | Immutable; `"asia-south1"` for all groups today. Reserved for future regional homing (named databases) |
 | `status` | string | `ACTIVE` \| `ARCHIVED` |
 | `ownerUid` | string | Exactly one owner |
-| `memberUids` | array<string> | Active members with a `uid` (incl. unexpired guests). For `array-contains` "my groups" query |
-| `memberRoles` | map<uid, string> | `OWNER` \| `ADMIN` \| `MEMBER` \| `GUEST`. Used by security rules |
+| `memberUids` | array<string> | uids of active `OWNER`, `ADMIN` and `MEMBER` members. **Guests are never included** ([ADR 0007](docs/adr/0007-memberuids-excludes-guests.md)): a guest reads its one group by id through `memberRoles` and `guestAccess`, and never lists groups. Invariant, asserted by the server in every transaction that changes membership: `memberUids` = the uids whose `memberRoles` value is `OWNER`, `ADMIN` or `MEMBER`. Used only by the `array-contains` "my groups" query |
+| `memberRoles` | map<uid, string> | `OWNER` \| `ADMIN` \| `MEMBER` \| `GUEST`. Used by security rules. The only place a guest's uid appears on the group, together with `guestAccess` |
 | `guestAccess` | map<uid, map> | `{ expiresAt: timestamp, invitationId: string, canAddExpenses: bool, canRecordSettlements: bool }` (Phase 2) |
 | `memberCount` | int | ≤ 50 in MVP |
 | `settings` | map | `{ simplifyDebts: bool, allowForeignCurrency: bool, adminsCanConfirmForPlaceholders: bool }` |
