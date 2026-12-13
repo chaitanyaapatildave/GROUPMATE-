@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Status | Draft v0.2 (Phase 0, revised after architecture review) |
-| Last updated | 2026-12-08 |
+| Status | Draft v0.3 (amended by ADRs 0003 and 0005) |
+| Last updated | 2026-12-13 |
 | Related | [ARCHITECTURE.md](ARCHITECTURE.md), [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md), [SECURITY.md](SECURITY.md) |
 
 ---
@@ -12,7 +12,7 @@
 
 - **Style:** Firebase **Callable** functions (HTTPS, 2nd gen) for every client-initiated mutation. Callables carry the Firebase ID token and App Check token automatically and map errors to typed codes on all SDKs.
 - **Region:** `asia-south1`.
-- **Runtime:** Node.js LTS (22 at time of writing), TypeScript strict mode.
+- **Runtime:** Node.js LTS: Node 24 if Cloud Functions supports it when the functions skeleton is built, otherwise Node 22 with a dated upgrade task before its end of life (P11-D13). TypeScript strict mode.
 - **Validation:** `zod` schemas, one per callable, in `functions/src/modules/<module>/schema.ts`.
 - **Naming:** `verbNoun` in camelCase (`createExpense`). Callables are versioned by adding a new name (`createExpenseV2`) only if a breaking change is unavoidable; additive optional fields are non-breaking.
 - **No REST/HTTP endpoints** in MVP except webhooks in later phases (store notifications), which verify provider signatures.
@@ -178,7 +178,8 @@ Error reason codes are defined once in `contracts/error-codes.json` and consumed
 
 | Callable | Phase |
 |---|---|
-| `completeOnboarding` | 1 — `{ requestId, ageConfirmedAdult: true, termsVersion, privacyPolicyVersion }`. Sets status `ACTIVE`. `ageConfirmedAdult: false` → account deleted, `NOT_ELIGIBLE`. A phone-verified number from a country not in `config/auth.phoneOtpCountries` → account deleted, `NOT_ELIGIBLE`. Versions must match `config/auth` |
+| `completeOnboarding` | 1 — `{ requestId, ageConfirmedAdult: true, termsVersion, privacyPolicyVersion }`. Creates `users/{uid}` (ADR 0003) and sets status `ACTIVE`. `ageConfirmedAdult: false` → account deleted, `NOT_ELIGIBLE`. A phone-verified number from a country not in `config/auth.phoneOtpCountries` → account deleted, `NOT_ELIGIBLE`. Versions must match `config/auth` |
+| `updateProfile` | 1 — `{ requestId, displayName?, locale?, defaultCurrency?, upiId?, shareUpiIdWithGroups? }` (at least one field). The only write path for `users/{uid}` after onboarding ([ADR 0003](docs/adr/0003-server-written-profiles-and-avatars.md)). In one transaction: updates the profile, updates `displayName` and the opted-in `upiId` on the user's member documents, and writes `UPI_ID_CHANGED` to the activity log of each group the UPI ID is shared with. No avatar field in the MVP. Requires connectivity (not queued offline) |
 | `requestAccountDeletion` | 1 |
 | `exportMyData` | 2 |
 
@@ -193,7 +194,8 @@ Error reason codes are defined once in `contracts/error-codes.json` and consumed
 | `reconcileBalances` | scheduled (incremental every 15 min for groups with `lastSeq > reconciledSeq` and ≥ 10 min quiet; full sweep weekly) | Journal and source integrity checks ([DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) §3.8) | 1 |
 | `onLedgerEntryCreated` | Firestore trigger | Update `groups.lastActivityAt` at most once per 60 s (idempotent) | 1 |
 | `expireInvitations` | scheduled (hourly) | Mark expired invitations; remove expired guest uids from group maps; revoke and delete their anonymous users (housekeeping only — rules already deny expired guests) | 1 |
-| `onUserDeleted` | Auth trigger | Pseudonymise member docs, delete profile data | 1 |
+| `cleanupStaleOnboarding` | scheduled (daily, bounded page per run) | Delete Auth users with no `users/{uid}` profile created more than 7 days ago (stale `ONBOARDING`). Never touches users with a profile or anonymous guests. Logs counts only ([ADR 0005](docs/adr/0005-account-deletion-and-cleanup-jobs.md)) | 1 |
+| `sweepOrphanProfiles` | scheduled (daily, bounded page per run) | Profiles whose Auth user no longer exists (e.g. deleted in the console): run the same pseudonymisation as `requestAccountDeletion`. Logs counts only (ADR 0005) | 1 |
 | `onSettlementWritten` | Firestore trigger | Notify receiver/payer | 2 |
 | `onExpenseWritten` | Firestore trigger | Notify participants; update booking aggregates | 2 |
 | `onDocumentUploaded` | Storage trigger | Magic-byte check, mark verified | 2 |
@@ -387,4 +389,4 @@ The Join screen also requires the 18+ confirmation (`ageConfirmedAdult: true` in
 | `redeemInvitation` per invitation | `maxUses` total; 20 attempts / day |
 | `getInvitationPreview` per uid | 30 / hour |
 
-Implemented with counter documents (TTL) in Firestore for MVP; revisit if cost or contention appears. **No per-IP counters are stored**: client IP derivation behind Google's front end is error-prone and IP addresses are personal data. Because anonymous uids are free to create, uid limits are backed by App Check enforcement on Functions (not available for the Auth API without Identity Platform, deferred), Firebase Auth's own quotas (100 new accounts per IP per hour), server-side deletion of guest anonymous users (on supersession, revocation and expiry, plus a 30-day sweep), function `maxInstances` caps and budget alerts. A load balancer with Cloud Armor is added only if abuse is observed.
+Implemented with counter documents (TTL) in Firestore for MVP, in the `rate_limits` collection ([DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) §2.20); revisit if cost or contention appears. **No per-IP counters are stored**: client IP derivation behind Google's front end is error-prone and IP addresses are personal data. Because anonymous uids are free to create, uid limits are backed by App Check enforcement on Functions (not available for the Auth API without Identity Platform, deferred), Firebase Auth's own quotas (100 new accounts per IP per hour), server-side deletion of guest anonymous users (on supersession, revocation and expiry, plus a 30-day sweep), function `maxInstances` caps and budget alerts. A load balancer with Cloud Armor is added only if abuse is observed.

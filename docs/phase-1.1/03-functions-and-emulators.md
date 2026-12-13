@@ -5,7 +5,7 @@
 | Item | Proposal | Reason |
 |---|---|---|
 | Generation | 2nd gen only | ARCHITECTURE §6. See §2.4 for the one Auth-trigger exception |
-| Runtime | **Node.js 22** (`"engines": { "node": "22" }`) | The Functions docs list Node 22 and 20 as supported (18 deprecated). Local Node 24 is newer than any listed runtime, so local development uses Node 22 too (01 §1) |
+| Runtime | **Decided at step 6 (P11-D13, approved with modification):** Node.js 24 if Cloud Functions supports it then, otherwise Node.js 22 with a dated upgrade task before its end of life. `"engines"` and `firebase.json` name the chosen version | On 2026-12-13 the Functions docs listed Node 22 and 20 (18 deprecated). Local development uses the same version as the runtime (01 §1) |
 | Language | TypeScript, `strict: true`, `noUncheckedIndexedAccess`, CommonJS output to `functions/lib/` (gitignored) | |
 | Validation | `zod` with `.strict()` | CLAUDE.md |
 | Region | `setGlobalOptions({ region: "asia-south1", maxInstances: <cap> })` in one module, imported first by `index.ts` | CLAUDE.md; CI check §5 |
@@ -87,7 +87,7 @@ Both jobs process a bounded page per run and resume on the next run, so they sta
 | Hub / logging | 4400 / 4500 | — |
 
 - `"singleProjectMode": true`. Always run with `--project demo-groupmate`, so the emulators refuse to reach any real resource.
-- `firebase.json` also points `firestore.rules`/`indexes` and `storage.rules` at `firebase/`, and `functions.source` at `functions/` with `"runtime": "nodejs22"`.
+- `firebase.json` also points `firestore.rules`/`indexes` and `storage.rules` at `firebase/`, and `functions.source` at `functions/` with `"runtime"` set to the version chosen under P11-D13 (`nodejs24` or `nodejs22`).
 - Seed: `scripts/seed-emulator.ts` writes **synthetic** data only (names like "Asha (test)"). It refuses to run unless `FIRESTORE_EMULATOR_HOST` is set and the project id starts with `demo-`.
 - Emulator export data (`emulator-data/`) is gitignored (already in `.gitignore`).
 - App Check is not verified by the Emulator Suite in a way that matches production (not stated in the docs; to verify). App Check behaviour is therefore tested in dev with debug tokens, not in CI.
@@ -118,7 +118,7 @@ firebase emulators:exec --project demo-groupmate --only firestore,storage "npm -
 Jobs, all without cloud credentials:
 1. `functions`: `npm ci`, lint, typecheck, unit tests, contracts copy check.
 2. `region-check`: a script fails if `region` appears in any `functions/src/**` file except `shared/options.ts`.
-3. `rules`: Java 21 + Node 22, `firebase emulators:exec --project demo-groupmate …` runs both rules suites.
+3. `rules`: Java 21 + the Node version chosen under P11-D13, `firebase emulators:exec --project demo-groupmate …` runs both rules suites.
 4. `mobile`: `flutter analyze`, `flutter test` (uses `main_local.dart` + `local_emulator_options.dart`, P11-D5 option A), plus the two config checks from 01 §4.4. The demo-only `projectId` check applies to `local_emulator_options.dart`; the second check fails if a real Firebase config file is tracked.
 
 No deploy job until Workload Identity Federation is approved (later milestone).

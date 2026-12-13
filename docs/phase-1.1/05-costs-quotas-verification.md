@@ -76,7 +76,7 @@ Check the current amounts at signup.
 1. Cloud Functions 2nd gen and Cloud Scheduler are available in `asia-south1`.
 2. TTL, PITR and scheduled backups are offered for a `asia-south1` database (console shows options at creation).
 3. Whether App Check for Firebase Authentication works on the standard tier, and its status (Preview / GA) (G-10).
-4. Node.js runtime support schedule (Cloud Functions runtime-support page), to confirm Node 22 for the MVP lifetime.
+4. Node.js runtime support schedule (Cloud Functions runtime-support page), to confirm whether Node 24 is supported (preferred, P11-D13) and, if Node 22 is used instead, its decommission date for the dated upgrade task.
 5. Storage `asia-south1` per-GB and per-operation prices; Scheduler per-job price; Artifact Registry free storage.
 6. Indian SMS price (pricing page) and that standard Auth's 3,000 SMS/day cap still applies.
 7. Email-link flow on Android with Auth SDK ≥ 23.2.0 on at least three OEM devices (Samsung, Xiaomi, OnePlus/Vivo).

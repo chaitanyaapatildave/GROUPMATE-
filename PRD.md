@@ -4,8 +4,8 @@
 
 | Field | Value |
 |---|---|
-| Status | Draft v0.2 (Phase 0, revised after architecture review) |
-| Last updated | 2026-12-08 |
+| Status | Draft v0.3 (profile scope amended by ADR 0003) |
+| Last updated | 2026-12-13 |
 | Owner | Product / Founding team |
 | Related | [ARCHITECTURE.md](ARCHITECTURE.md), [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md), [SECURITY.md](SECURITY.md), [API_DESIGN.md](API_DESIGN.md), [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) |
 
@@ -49,7 +49,7 @@ Primary launch persona: **the "group organizer"** — the one person in the grou
 
 | Module | Description | Phase |
 |---|---|---|
-| Accounts & profiles | Google, Sign in with Apple, email, phone OTP (country allowlist); display name, avatar, optional UPI ID | 1 |
+| Accounts & profiles | Google, Sign in with Apple, email, phone OTP (country allowlist); display name, initials avatar, optional UPI ID. Uploaded profile photo in Phase 2 ([ADR 0003](docs/adr/0003-server-written-profiles-and-avatars.md)) | 1 (photo: 2) |
 | Groups & members | Create groups, roles, invite via link, placeholder members for people not on the app | 1 |
 | Expense ledger | Equal, unequal (exact amounts), percentage and custom (weighted shares) splits; multiple payers | 1 |
 | Refunds | Refunds linked to original expenses or bookings, credited back to the original beneficiaries | 1 |
@@ -202,7 +202,7 @@ This comparison is based on publicly known positioning of each product as of Pha
 | Q3 | Should debt simplification be on by default? (Proposed: on, with per-group toggle) | Product |
 | Q4 | Guest permissions: view-only, or allowed to add expenses? (Proposed: view + confirm/record own settlements; adding expenses is a per-invite option) | Product + Security |
 | Q5 | Retention period for financial records after account deletion | Legal |
-| Q6 | Brand/domain names for guest portal and admin panel | Founders |
+| Q6 | Brand/domain names for guest portal and admin panel. **Deferred** to milestone 1.1 step 8, together with Firebase project ids and the app identifier (P11-D3, P11-D4) | Founders |
 | Q7 | FX rate source for Phase 2 (manual entry only vs. a rate provider) | Product + Engineering |
 | Q8 | ~~Launch markets~~ **Decided (D-04):** India first; staged expansion; EU/UK after GDPR work | Founders + legal |
 | Q9 | ~~Minimum age~~ **Decided (D-05):** 18+ at initial launch; **legal review pending** | Founders + legal |

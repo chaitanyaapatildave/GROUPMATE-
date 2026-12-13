@@ -2,12 +2,12 @@
 
 | Field | Value |
 |---|---|
-| Status | **Proposal — awaiting owner review.** Nothing here is implemented; no Firebase resource exists or was created |
+| Status | **Approved by the owner on 2026-12-13** (decisions and outcomes in [06](06-decisions.md); ADRs 0001–0006). Nothing here is implemented yet; no Firebase resource exists or was created |
 | Date | 2026-12-13 |
-| Branch | `docs/phase-1.1-firebase-foundation` (from `develop` @ `2635189`); PR [#2](https://github.com/chaitanyaapatildave/GROUPMATE-/pull/2) into `develop`, open, not merged |
+| Branch | `docs/phase-1.1-firebase-foundation` (from `develop` @ `2635189`); PR [#2](https://github.com/chaitanyaapatildave/GROUPMATE-/pull/2) into `develop`, merged (`57ae361`) |
 | Inputs | PRD, ARCHITECTURE, DATABASE_SCHEMA, SECURITY, API_DESIGN, DEVELOPMENT_ROADMAP, PHASE_0_REVIEW, CLAUDE.md, `apps/mobile` |
 
-**Naming note.** The owner calls this work "Phase 1.1 — Backend & Firebase Foundation". In [DEVELOPMENT_ROADMAP.md](../../DEVELOPMENT_ROADMAP.md) it is milestone **1.0 Tooling and environments**; the roadmap's 1.1 is *Ledger core*. These documents follow the owner's name. Decision **P11-D1** proposes how to align the roadmap.
+**Naming note.** Since [ADR 0001](../adr/0001-phase-numbering.md) (P11-D1) the roadmap uses the owner's numbering: this work is milestone **1.1 Backend and Firebase foundation**, and the ledger core is 1.2. Elsewhere in these documents, written before the ADR, "1.2" for auth means milestone **1.3**, and "1.3"/"1.4" mean **1.4**/**1.5**.
 
 ## Documents
 

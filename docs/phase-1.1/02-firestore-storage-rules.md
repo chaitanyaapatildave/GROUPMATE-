@@ -8,7 +8,7 @@
 
 | Path | Phase | Client read | Client write | Notes for rules |
 |---|---|---|---|---|
-| `users/{uid}` | 1 | Own doc only | See G-4: recommendation is **none** (server-written via callables) | If direct writes stay, use a strict field allowlist and never allow `status`, `ageConfirmedAdult`, `ageDeclaredAt`, `termsVersion`, `privacyPolicyVersion` or `signupCountryCode` |
+| `users/{uid}` | 1 | Own doc only | **None.** Server-written via `completeOnboarding` and `updateProfile` (P11-D6 approved, [ADR 0003](../adr/0003-server-written-profiles-and-avatars.md)) | `avatarUrl` is reserved and never set in the MVP (P11-D7) |
 | `groups/{g}` | 1 | `get` if member; `list` only with `where memberUids array-contains uid` | None | `allow list` checks `request.auth.uid in resource.data.memberUids`; `get` checks `memberRoles[uid]`. The server keeps both in sync (invariant) |
 | `groups/{g}/members/{m}` | 1 | Member | None | |
 | `groups/{g}/expenses/{e}` | 1 | Member | None | |
@@ -32,7 +32,7 @@
 | # | Gap | Proposal |
 |---|---|---|
 | G-4 | Nothing says who creates `users/{uid}`, or how profile changes reach `members/*` (`displayName`, `avatarUrl`, `upiId`). SECURITY T15 requires "UPI ID changed" activity entries and a 48 h warning; a direct client write cannot produce them atomically | **P11-D6:** profile is server-written. `completeOnboarding` creates `users/{uid}`. A new `updateProfile` callable validates the input, updates the user doc and fans out to member docs (batched; ≤ groups per user), and logs UPI ID changes. Rules: `users/{uid}` read-own, write none. This changes ARCHITECTURE §9 ("profile: direct writes") and needs an ADR |
-| G-5a | The rate-limit counters (API_DESIGN §10) have no collection | `rate_limits/{scope}_{key}_{window}`: `{ count: int, windowStart: timestamp, expiresAt: timestamp }`, server-only, TTL on `expiresAt`. Add to DATABASE_SCHEMA §2 and §4 TTL list |
+| G-5a | The rate-limit counters (API_DESIGN §10) have no collection | `rate_limits` with `{ count: int, windowStart: timestamp, expiresAt: timestamp }`, server-only, TTL on `expiresAt` (P11-D12 approved; DATABASE_SCHEMA §2.20). The document id `{scope}_{subjectId}_{windowStart}` is still an **open proposal** (06 OP-1) |
 | G-5b | `processed_events/{eventId}` has no fields | `{ eventType: string, processedAt: timestamp, expiresAt: timestamp }` (TTL 7 days, longer than the trigger retry window) |
 | — | `users/{uid}.status` absent before onboarding | Absence of the document = `ONBOARDING`. Orphan accounts in both directions are handled by the two jobs defined in 03 §2.5: `cleanupStaleOnboarding` (Auth user, no profile, > 7 days) and `sweepOrphanProfiles` (profile, no Auth user) |
 | — | Index list in DATABASE_SCHEMA §4 | Transcribe into `firebase/firestore.indexes.json` (`indexes` + `fieldOverrides` for the exemptions). Phase 2 indexes (tasks, polls) are added in Phase 2, not now |
@@ -74,7 +74,7 @@ service cloud.firestore {
 ```
 
 Rules:
-- **No `write` anywhere in Phase 1**, if P11-D6 is approved. All writes go through callables.
+- **No `write` anywhere in Phase 1** (P11-D6 approved). All writes go through callables.
 - **No recursive wildcard under `groups/{g}`.** Each subcollection has its own `match` block. Any other path, such as a future `tasks` collection or a mistyped name, falls through to the deny-all base. A new subcollection becomes readable only when its phase adds an explicit `match` and the tests for it.
 - `read` (= `get` + `list`) is used only where members legitimately list the collection. `balances` allows `get` on the single `current` document only.
 - No collection-group rules and no collection-group queries. Every client query is scoped to one `groups/{g}` path.
@@ -92,7 +92,7 @@ Tool: `@firebase/rules-unit-testing` against the Firestore emulator, project `de
 | `get` | allowed for exactly the intended personas, denied for all others |
 | `list` | `groups` query with `array-contains uid` allowed; the same query without the filter, or with another uid, denied |
 | `create`/`update`/`delete` | denied for **every** persona on every Phase 1 path, including the owner. This proves "clients never write financial documents" |
-| Server-owned fields | (only if P11-D6 is rejected) every forbidden `users` field rejected on create and update |
+| `users/{uid}` | own-doc `get` allowed; another user's doc denied; `create`/`update`/`delete` of the own doc denied (P11-D6) |
 | Unknown paths | a random top-level path is denied; for a MEMBER, an unlisted subcollection under their own group (e.g. `groups/{g}/tasks/t1`, `groups/{g}/members/m1/private/x`) is denied for both `get` and `list` |
 | `balances` | MEMBER `get` of `balances/current` allowed; `get` of any other id and `list` of `balances` denied |
 | Nested history | `revisions` and settlement `events` readable by MEMBER, denied to a non-member and to a member of another group |
@@ -102,16 +102,16 @@ Coverage target: every `match` block has at least one allow test and one deny te
 
 ## 3. Storage rules plan
 
-Phase 1 needs at most avatars (profile, Phase 1.2). Receipts are Phase 2.
+Phase 1 needs **no Storage access at all**: the MVP shows initials instead of uploaded avatars (P11-D7 approved with modification, [ADR 0003](../adr/0003-server-written-profiles-and-avatars.md)). Uploaded profile photos and receipts are Phase 2.
 
 | Path | Phase | Rule |
 |---|---|---|
 | everything | 1 | `allow read, write: if false;` base |
-| `users/{uid}/avatar/{file}` | 1.2 **if** P11-D7 approves avatars | Write: own uid, `request.resource.size < 2 MiB`, `contentType in [image/jpeg, image/png, image/webp]`, fixed file name. Read: signed-in members of a shared group, which cannot be expressed cheaply in Storage rules → alternatives in P11-D7 |
+| `users/{uid}/avatar/{file}` | 2 | Phase 1: covered by the deny-all base. Phase 2: uploads go through the same server-side re-encoding pipeline as receipts (SECURITY §5); only the server-written sanitised copy is readable. Rules are designed and tested with that pipeline |
 | `groups/{g}/documents/{d}/{file}` | 2 | SECURITY §5 as written (cross-service `firestore.get`, sanitisation trigger) |
 
-**Gap G-6, avatars:** selfies carry EXIF/GPS, and SECURITY §5 only designs sanitisation for receipts. Options in P11-D7: (a) no avatars in MVP (initials only); (b) avatars through the same re-encode pipeline as receipts, where only a server-written sanitised copy is readable, and only by signed-in users. Recommendation: (a) for MVP; it is the smallest privacy surface.
+**Gap G-6, avatars — resolved.** Selfies carry EXIF/GPS, and SECURITY §5 only designed sanitisation for receipts. The owner approved option (a) with a modification: no uploaded avatars in the MVP (initials only), `avatarUrl` kept in the schema as optional and reserved, and uploaded photos deferred to Phase 2 behind the re-encoding pipeline.
 
 Cross-service rules (`firestore.get` in Storage rules) need an IAM grant to the Storage service agent. The CLI asks for it on first deploy; this is a manual approval step (Phase 2).
 
-Storage tests (`firebase/tests/storage/`): deny-all for every persona in Phase 1; avatar size, type and owner tests only if P11-D7 = (b).
+Storage tests (`firebase/tests/storage/`): deny-all for every persona in Phase 1, including an upload to the user's own `users/{uid}/avatar/` path. Avatar size, type and owner tests arrive with the Phase 2 pipeline.

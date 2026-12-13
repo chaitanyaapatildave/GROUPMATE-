@@ -6,8 +6,8 @@
 |---|---|---|
 | Firebase CLI | 15.37.0 | Current major; supports the Emulator Suite and `demo-` projects |
 | FlutterFire CLI | 1.5.0, installed via `dart pub global`. Pub cache is relocated: user variable `PUB_CACHE=D:\Pub\Cache`, and `D:\Pub\Cache\bin` is on the user `PATH`. `flutterfire --version` resolves to `D:\Pub\Cache\bin\flutterfire.bat` (re-checked 2026-12-13) | Ready. Shells opened before the `PATH` change (including some IDE terminals) may not see it until restarted. A stale default cache also exists at `%LOCALAPPDATA%\Pub\Cache\bin`; it is not on `PATH` and is not used. Fallback: `dart pub global run flutterfire_cli:flutterfire` |
-| Node.js / npm | 24.14.0 / 11.19.1 | Functions runtime is planned as Node 22 (03 §1). Recommend installing Node 22 side by side (e.g. `fnm`/`nvm-windows`) so the emulator runs the deployed runtime version |
-| Java | 21.0.10 LTS | Meets the Emulator Suite requirement (docs: JDK 11+; recent CLIs expect 21) |
+| Node.js / npm | 24.14.0 / 11.19.1 | Functions runtime per P11-D13 (03 §1): Node 24 if Cloud Functions supports it when the skeleton is built, which matches this machine; otherwise Node 22, installed side by side (e.g. `fnm`/`nvm-windows`) so the emulator runs the deployed runtime version |
+| Java | 21.0.10 LTS on `PATH`; Flutter's Android builds use Android Studio's bundled JDK 21.0.9 | Meets both needs: Firebase CLI 15.37.0 requires Java 21+ for the emulators (`MIN_SUPPORTED_JAVA_MAJOR_VERSION = 21`, re-checked 2026-12-13), and the Android build needs JDK 17+ (the app targets Java 17 bytecode) |
 | gcloud SDK | 582.0.0 | **Default project is set to an unrelated project.** Every `gcloud`/`firebase` command in this project must pass `--project` explicitly; never rely on the default |
 | Flutter / Dart | 3.41.5 / 3.11.3 | Matches `apps/mobile` |
 | Firebase login | Signed in (account not recorded here) | Read-only `firebase projects:list` shows **no GROUPMATE+ project**; the two listed projects belong to other work and must never be targeted |
@@ -44,7 +44,7 @@ Principles:
 | PITR | prod only (7 days) | Yes |
 | Scheduled backups | prod: daily, retention 35 days (max 14 weeks). Copy to `asia-south2` needs a separate export job (gap G-1) | Yes |
 | Storage | Default bucket in **`asia-south1`** (Blaze required; this region is outside the no-cost regions, 05 §2) | **Location: no** |
-| Functions | 2nd gen, region from `setGlobalOptions` only, Node 22 | Yes |
+| Functions | 2nd gen, region from `setGlobalOptions` only, Node 24 or 22 (P11-D13) | Yes |
 | Authentication | Providers enabled in Phase 1.2 (04 §3). SMS region policy: **allowlist, `IN` only** before phone auth is enabled | Yes |
 | Authorized domains | Default `PROJECT_ID.firebaseapp.com`/`web.app` only until a custom domain exists | Yes |
 | Hosting | Needed in Phase 1.2 for email-link sign-in (04 §3), and later for guest and admin sites | Yes |
