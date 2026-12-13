@@ -1,0 +1,13 @@
+rules_version = '2';
+
+// GROUPMATE+ Firestore rules: deny-all base (milestone 1.1 step 4).
+// Clients have no access to any document. Milestone 1.1 step 5 adds explicit
+// read-only matches for Phase 1 collections (docs/phase-1.1/02-firestore-storage-rules.md §2).
+// Clients never write: all writes go through Cloud Functions (CLAUDE.md rule 2, ADR 0003).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

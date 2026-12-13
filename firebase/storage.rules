@@ -1,0 +1,12 @@
+rules_version = '2';
+
+// GROUPMATE+ Storage rules: deny-all (milestone 1.1 step 4).
+// Phase 1 has no Storage access: avatars are initials only (ADR 0003).
+// Uploads arrive in Phase 2 with the re-encoding pipeline (SECURITY.md §5).
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
