@@ -52,11 +52,26 @@ API_DESIGN §7.7 plans an Auth trigger. Current docs:
 - The 2nd-gen `onUserCreated`/`onUserDeleted` (`firebase-functions/v2/identity`) are **Preview**. The page does not state whether they need Identity Platform.
 - 1st-gen Auth triggers would need `.region()` on the function itself, which breaks the `setGlobalOptions`-only rule and its CI check.
 
-Recommendation: **no Auth trigger in MVP.**
-- Account deletion goes through `requestAccountDeletion` (already planned), which performs the pseudonymisation and then deletes the Auth user itself.
-- A scheduled sweep detects profile documents whose Auth user no longer exists (e.g. deleted in the console) and pseudonymises them.
+Recommendation: **no Auth trigger in MVP.** Account deletion goes through `requestAccountDeletion` (already planned), which performs the pseudonymisation and then deletes the Auth user itself. The two orphan cases that remain are covered by the scheduled jobs in §2.5.
 
 Record this in an ADR and update API_DESIGN §7.7.
+
+### 2.5 Account clean-up jobs (single definition; 02 §1.2 and 05 §2 refer here)
+
+An account can be orphaned in two opposite directions. Each direction gets its own job, because the safe action differs:
+
+| | `cleanupStaleOnboarding` | `sweepOrphanProfiles` |
+|---|---|---|
+| Finds | Auth users **without** a `users/{uid}` profile document whose Auth `creationTime` is more than 7 days ago | `users/{uid}` profile documents whose Auth user **no longer exists** (for example, deleted in the console) |
+| Source of truth | SECURITY §2: a missing profile means the account is still `ONBOARDING` (02 §1.2) | `requestAccountDeletion` is the normal path, so this catches only out-of-band deletions |
+| How | Pages through Auth with Admin SDK `listUsers`, then checks each uid's profile doc | Pages through `users`, then batch-looks-up uids with Admin SDK `getUsers` |
+| Action | Deletes the Auth user only. No Firestore data can exist: an `ONBOARDING` account cannot create or join a group | Runs the **same** pseudonymisation routine as `requestAccountDeletion` (shared function, not a copy): member docs → "Former member", profile data deleted. Financial records are kept (DATABASE_SCHEMA §6) |
+| Never touches | Users with a profile doc; anonymous guest users (Phase 2 has its own guest sweep, SECURITY §6) | Profiles whose Auth user exists, even if disabled; suspension is not deletion |
+| Schedule (proposal) | Daily | Daily |
+| Idempotent | Yes: deleting an already-deleted user is a no-op | Yes: pseudonymisation is a set-to-final-state write |
+| Logs | Counts only; no uids or emails in log messages | Counts only |
+
+Both jobs process a bounded page per run and resume on the next run, so they stay within the function timeout as the user base grows.
 
 ## 3. Emulator Suite
 
@@ -104,7 +119,7 @@ Jobs, all without cloud credentials:
 1. `functions`: `npm ci`, lint, typecheck, unit tests, contracts copy check.
 2. `region-check`: a script fails if `region` appears in any `functions/src/**` file except `shared/options.ts`.
 3. `rules`: Java 21 + Node 22, `firebase emulators:exec --project demo-groupmate …` runs both rules suites.
-4. `mobile`: `flutter analyze`, `flutter test` (uses `main_local.dart`, P11-D5 option A).
+4. `mobile`: `flutter analyze`, `flutter test` (uses `main_local.dart` + `local_emulator_options.dart`, P11-D5 option A), plus the two config checks from 01 §4.4. The demo-only `projectId` check applies to `local_emulator_options.dart`; the second check fails if a real Firebase config file is tracked.
 
 No deploy job until Workload Identity Federation is approved (later milestone).
 

@@ -4,7 +4,7 @@
 |---|---|
 | Status | **Proposal — awaiting owner review.** Nothing here is implemented; no Firebase resource exists or was created |
 | Date | 2026-12-13 |
-| Branch | `docs/phase-1.1-firebase-foundation` (local, from `develop` @ `2635189`) |
+| Branch | `docs/phase-1.1-firebase-foundation` (from `develop` @ `2635189`); PR [#2](https://github.com/chaitanyaapatildave/GROUPMATE-/pull/2) into `develop`, open, not merged |
 | Inputs | PRD, ARCHITECTURE, DATABASE_SCHEMA, SECURITY, API_DESIGN, DEVELOPMENT_ROADMAP, PHASE_0_REVIEW, CLAUDE.md, `apps/mobile` |
 
 **Naming note.** The owner calls this work "Phase 1.1 — Backend & Firebase Foundation". In [DEVELOPMENT_ROADMAP.md](../../DEVELOPMENT_ROADMAP.md) it is milestone **1.0 Tooling and environments**; the roadmap's 1.1 is *Ledger core*. These documents follow the owner's name. Decision **P11-D1** proposes how to align the roadmap.

@@ -28,7 +28,7 @@ Phase 1.1 as proposed (steps 1–7) needs **no billing at all**.
 | Storage | Free quota **only** for buckets in `us-central1`, `us-west1`, `us-east1` | Our `asia-south1` bucket gets **no** free tier, so every GB and operation is billed (tiny at dev scale) | Verified (regions); per-GB `asia-south1` rates: to verify |
 | PITR | None | prod only | Verified |
 | Backups | Storage of each backup + restore by size | prod only | Verified |
-| Cloud Scheduler (scheduled functions) | Small number of free jobs per **billing account** | `reconcileBalances`, `expireInvitations`, onboarding clean-up, account sweep ≈ 4 jobs × 3 envs exceed the free count → small monthly charge per job | To verify (Cloud Scheduler pricing) |
+| Cloud Scheduler (scheduled functions) | Small number of free jobs per **billing account** | `reconcileBalances`, `expireInvitations`, `cleanupStaleOnboarding`, `sweepOrphanProfiles` (03 §2.5) ≈ 4 jobs × 3 envs exceed the free count → small monthly charge per job | To verify (Cloud Scheduler pricing) |
 | Artifact Registry / Cloud Build (2nd-gen deploys build container images) | Small free storage | Set an image clean-up policy at first deploy | To verify |
 | Cloud Logging | Free ingestion allowance per project | Keep logs lean; no request payload logging | To verify |
 | reCAPTCHA Enterprise (web App Check) | 10,000 assessments/month | Phase 2 | Verified |

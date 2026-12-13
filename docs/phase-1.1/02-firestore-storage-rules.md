@@ -34,7 +34,7 @@
 | G-4 | Nothing says who creates `users/{uid}`, or how profile changes reach `members/*` (`displayName`, `avatarUrl`, `upiId`). SECURITY T15 requires "UPI ID changed" activity entries and a 48 h warning; a direct client write cannot produce them atomically | **P11-D6:** profile is server-written. `completeOnboarding` creates `users/{uid}`. A new `updateProfile` callable validates the input, updates the user doc and fans out to member docs (batched; ≤ groups per user), and logs UPI ID changes. Rules: `users/{uid}` read-own, write none. This changes ARCHITECTURE §9 ("profile: direct writes") and needs an ADR |
 | G-5a | The rate-limit counters (API_DESIGN §10) have no collection | `rate_limits/{scope}_{key}_{window}`: `{ count: int, windowStart: timestamp, expiresAt: timestamp }`, server-only, TTL on `expiresAt`. Add to DATABASE_SCHEMA §2 and §4 TTL list |
 | G-5b | `processed_events/{eventId}` has no fields | `{ eventType: string, processedAt: timestamp, expiresAt: timestamp }` (TTL 7 days, longer than the trigger retry window) |
-| — | `users/{uid}.status` absent before onboarding | Absence of the document = `ONBOARDING`. The 7-day clean-up job lists Auth users without a profile doc (Admin SDK `listUsers`) |
+| — | `users/{uid}.status` absent before onboarding | Absence of the document = `ONBOARDING`. Orphan accounts in both directions are handled by the two jobs defined in 03 §2.5: `cleanupStaleOnboarding` (Auth user, no profile, > 7 days) and `sweepOrphanProfiles` (profile, no Auth user) |
 | — | Index list in DATABASE_SCHEMA §4 | Transcribe into `firebase/firestore.indexes.json` (`indexes` + `fieldOverrides` for the exemptions). Phase 2 indexes (tasks, polls) are added in Phase 2, not now |
 
 ## 2. Firestore rules plan (deny by default)
@@ -54,8 +54,20 @@ service cloud.firestore {
     match /groups/{g} {
       allow get:  if isMember(g);
       allow list: if isSignedIn() && uid() in resource.data.memberUids;
-      match /{sub=**} { allow read: if isMember(g); }       // members, expenses, revisions, ledger_entries,
-                                                            // balances, settlements, events, activity_logs
+
+      // One explicit match per Phase 1 subcollection. No recursive wildcard.
+      match /members/{memberId}            { allow read: if isMember(g); }
+      match /expenses/{expenseId} {
+        allow read: if isMember(g);
+        match /revisions/{revisionNo}      { allow read: if isMember(g); }
+      }
+      match /ledger_entries/{entryId}      { allow read: if isMember(g); }
+      match /balances/{balanceId}          { allow get:  if isMember(g) && balanceId == 'current'; }
+      match /settlements/{settlementId} {
+        allow read: if isMember(g);
+        match /events/{eventId}            { allow read: if isMember(g); }
+      }
+      match /activity_logs/{logId}         { allow read: if isMember(g); }
     }
   }
 }
@@ -63,8 +75,9 @@ service cloud.firestore {
 
 Rules:
 - **No `write` anywhere in Phase 1**, if P11-D6 is approved. All writes go through callables.
-- Use `get`/`list` instead of `read` where they differ. No collection-group rules; no queries outside `groups/{g}`.
-- `match /groups/{g}/{sub=**}` must be reviewed when Phase 2 adds client-writable subcollections (tasks/polls). Those then get explicit matches; the wildcard stays read-only.
+- **No recursive wildcard under `groups/{g}`.** Each subcollection has its own `match` block. Any other path, such as a future `tasks` collection or a mistyped name, falls through to the deny-all base. A new subcollection becomes readable only when its phase adds an explicit `match` and the tests for it.
+- `read` (= `get` + `list`) is used only where members legitimately list the collection. `balances` allows `get` on the single `current` document only.
+- No collection-group rules and no collection-group queries. Every client query is scoped to one `groups/{g}` path.
 - `isMember(g)` uses one `get()` of `groups/{g}`. That counts as a billed document read per evaluation, cached per request (05 §2).
 
 ### 2.2 Rules tests (`firebase/tests/firestore/`)
@@ -80,7 +93,9 @@ Tool: `@firebase/rules-unit-testing` against the Firestore emulator, project `de
 | `list` | `groups` query with `array-contains uid` allowed; the same query without the filter, or with another uid, denied |
 | `create`/`update`/`delete` | denied for **every** persona on every Phase 1 path, including the owner. This proves "clients never write financial documents" |
 | Server-owned fields | (only if P11-D6 is rejected) every forbidden `users` field rejected on create and update |
-| Unknown paths | a random top-level and subcollection path is denied |
+| Unknown paths | a random top-level path is denied; for a MEMBER, an unlisted subcollection under their own group (e.g. `groups/{g}/tasks/t1`, `groups/{g}/members/m1/private/x`) is denied for both `get` and `list` |
+| `balances` | MEMBER `get` of `balances/current` allowed; `get` of any other id and `list` of `balances` denied |
+| Nested history | `revisions` and settlement `events` readable by MEMBER, denied to a non-member and to a member of another group |
 | `config/auth` | readable unauthenticated; not writable |
 
 Coverage target: every `match` block has at least one allow test and one deny test (CLAUDE.md). CI fails if a rules file changes without a test file change (simple path check).
