@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Status | Draft v0.2 (Phase 0, revised after architecture review) |
-| Last updated | 2026-12-08 |
+| Status | Draft v0.3 (amended by ADRs 0003, 0006 and Phase 1.1 decision P11-D12) |
+| Last updated | 2026-12-13 |
 | Database | Cloud Firestore, Native mode, `asia-south1` (pending confirmation, PRD Q1) |
 | Related | [ARCHITECTURE.md](ARCHITECTURE.md), [SECURITY.md](SECURITY.md), [API_DESIGN.md](API_DESIGN.md) |
 
@@ -37,7 +37,7 @@
 ### 2.0 Overview and relationships
 
 ```
-users/{uid}                                        writer: client (limited fields) + server
+users/{uid}                                        writer: server (ADR 0003)
   ├─ devices/{deviceId}                            writer: client (own)               Phase 2
   └─ notifications/{notificationId}                writer: server (client may set readAt) Phase 2
 
@@ -60,6 +60,7 @@ invitations/{tokenHash}                            writer: server
   └─ redemptions/{uid}                             writer: server
 subscriptions/{uid}                                writer: server                     Phase 5
 idempotency_keys/{uid}_{requestId}                 writer: server (TTL)
+rate_limits/{counterId}                            writer: server (TTL; callable rate-limit counters)
 processed_events/{eventId}                         writer: server (TTL; trigger idempotency markers)
 admin_audit_logs/{logId}                           writer: server                     Phase 4
 config/{docId}                                     writer: server / console
@@ -67,7 +68,7 @@ config/{docId}                                     writer: server / console
 
 **Relationship rules**
 
-- A `group` has many `members`; a `user` can be a member of many groups. The many-to-many link is the member document plus the denormalised `memberUids` / `memberRoles` on the group.
+- A `group` has many `members`; a `user` can be a member of many groups. The many-to-many link is the member document plus the denormalised `memberUids` (OWNER, ADMIN and MEMBER only) and `memberRoles` (every role, including `GUEST`) on the group ([ADR 0007](docs/adr/0007-memberuids-excludes-guests.md)).
 - An `expense` belongs to one group and references members by `memberId`. Its per-member split rows (the `expense_splits` module) are **embedded** in the expense as `allocations` — see §2.5 for why.
 - A `refund` is an expense-collection document with `kind: "REFUND"`, positive amounts, `receivers` instead of `payers`, and a required `refundOf` reference (original expense or booking, with version). Amounts are never stored negative.
 - Every financial effect on balances is one immutable `ledger_entries` document; `balances/current` is a cache of the journal.
@@ -81,20 +82,22 @@ Group-scoped data lives in **subcollections** so that security rules can authori
 
 Private to the user. Other members see the denormalised `displayName` / `avatarUrl` on the member document, never this document.
 
+**Server-written only** ([ADR 0003](docs/adr/0003-server-written-profiles-and-avatars.md)). `completeOnboarding` creates the document; `updateProfile` changes the user-editable fields below and updates the user's member documents in the same transaction. Clients have no write access. "user" in the Writer column means the value comes from the user's input to `updateProfile`.
+
 | Field | Type | Writer | Notes |
 |---|---|---|---|
-| `displayName` | string | client | 1–50 chars |
-| `avatarUrl` | string? | client | Storage path under `users/{uid}/avatar/` |
-| `locale` | string | client | e.g. `"en-IN"` |
-| `defaultCurrency` | string | client | ISO 4217 |
-| `upiId` | string? | client | Optional VPA. Only shared to a group if `shareUpiIdWithGroups` is true |
-| `shareUpiIdWithGroups` | bool | client | Default `false` |
+| `displayName` | string | server (user via `updateProfile`) | 1–50 chars |
+| `avatarUrl` | string? | — | **Reserved, never set in the MVP** (initials only). Phase 2: Storage path of the server-sanitised photo under `users/{uid}/avatar/` |
+| `locale` | string | server (user via `updateProfile`) | e.g. `"en-IN"` |
+| `defaultCurrency` | string | server (user via `updateProfile`) | ISO 4217 |
+| `upiId` | string? | server (user via `updateProfile`) | Optional VPA. Only shared to a group if `shareUpiIdWithGroups` is true. A change writes `UPI_ID_CHANGED` to the activity log of each group it is shared with |
+| `shareUpiIdWithGroups` | bool | server (user via `updateProfile`) | Default `false` |
 | `status` | string | server | `ONBOARDING` (new account; no group data may be created) \| `ACTIVE` \| `DELETION_REQUESTED` \| `DELETED`. Set to `ACTIVE` only by `completeOnboarding` |
 | `ageConfirmedAdult` | bool | server | `true` once the user declared they are 18+ (D-05). The date of birth used on the age screen is **never stored or sent** |
 | `ageDeclaredAt` | timestamp? | server | When the declaration was made |
 | `termsVersion` / `privacyPolicyVersion` | string | server | Versions accepted at onboarding |
 | `signupCountryCode` | string? | server | ISO 3166-1 alpha-2 of the verified phone number's country, if signed up by phone; used to enforce the OTP allowlist |
-| `createdAt` / `updatedAt` | timestamp | server / client(serverTimestamp) | |
+| `createdAt` / `updatedAt` | timestamp | server | |
 
 Phone numbers and email addresses are **not** stored in Firestore. They live only in Firebase Authentication (and in the verified ID token), so there is one copy to protect, export and delete (PHASE_0_REVIEW A-2).
 
@@ -110,8 +113,8 @@ Phone numbers and email addresses are **not** stored in Firestore. They live onl
 | `dataRegion` | string | Immutable; `"asia-south1"` for all groups today. Reserved for future regional homing (named databases) |
 | `status` | string | `ACTIVE` \| `ARCHIVED` |
 | `ownerUid` | string | Exactly one owner |
-| `memberUids` | array<string> | Active members with a `uid` (incl. unexpired guests). For `array-contains` "my groups" query |
-| `memberRoles` | map<uid, string> | `OWNER` \| `ADMIN` \| `MEMBER` \| `GUEST`. Used by security rules |
+| `memberUids` | array<string> | uids of active `OWNER`, `ADMIN` and `MEMBER` members. **Guests are never included** ([ADR 0007](docs/adr/0007-memberuids-excludes-guests.md)): a guest reads its one group by id through `memberRoles` and `guestAccess`, and never lists groups. Invariant, asserted by the server in every transaction that changes membership: `memberUids` = the uids whose `memberRoles` value is `OWNER`, `ADMIN` or `MEMBER`. Used only by the `array-contains` "my groups" query |
+| `memberRoles` | map<uid, string> | `OWNER` \| `ADMIN` \| `MEMBER` \| `GUEST`. Used by security rules. The only place a guest's uid appears on the group, together with `guestAccess` |
 | `guestAccess` | map<uid, map> | `{ expiresAt: timestamp, invitationId: string, canAddExpenses: bool, canRecordSettlements: bool }` (Phase 2) |
 | `memberCount` | int | ≤ 50 in MVP |
 | `settings` | map | `{ simplifyDebts: bool, allowForeignCurrency: bool, adminsCanConfirmForPlaceholders: bool }` |
@@ -128,7 +131,7 @@ Phone numbers and email addresses are **not** stored in Firestore. They live onl
 | `kind` | string | `USER` \| `PLACEHOLDER` \| `GUEST` |
 | `role` | string | `OWNER` \| `ADMIN` \| `MEMBER` \| `GUEST` (placeholders are `MEMBER` with no `uid`) |
 | `displayName` | string | Denormalised; for placeholders, set by whoever added them |
-| `avatarUrl` | string? | |
+| `avatarUrl` | string? | Reserved, never set in the MVP (initials only); copied from the profile once uploads exist (Phase 2) |
 | `upiId` | string? | Copied only if the user opted in |
 | `status` | string | `ACTIVE` \| `LEFT` \| `REMOVED` \| `MERGED` |
 | `mergedIntoMemberId` | string? | Set when a duplicate slot (e.g. a placeholder claimed by an existing member) is merged; history keeps the old id and display resolves through this field |
@@ -254,7 +257,7 @@ Human-facing feed and coarse audit trail. Server-written, immutable, readable by
 
 | Field | Type | Notes |
 |---|---|---|
-| `type` | string | e.g. `EXPENSE_CREATED`, `EXPENSE_UPDATED`, `EXPENSE_VOIDED`, `REFUND_CREATED`, `SETTLEMENT_RECORDED`, `SETTLEMENT_CONFIRMED`, `SETTLEMENT_REJECTED`, `MEMBER_JOINED`, `MEMBER_LEFT`, `ROLE_CHANGED`, `INVITATION_CREATED`, `INVITATION_REVOKED`, `GROUP_UPDATED` |
+| `type` | string | e.g. `EXPENSE_CREATED`, `EXPENSE_UPDATED`, `EXPENSE_VOIDED`, `REFUND_CREATED`, `SETTLEMENT_RECORDED`, `SETTLEMENT_CONFIRMED`, `SETTLEMENT_REJECTED`, `MEMBER_JOINED`, `MEMBER_LEFT`, `ROLE_CHANGED`, `UPI_ID_CHANGED` (the UPI ID itself is never in `params`; SECURITY T15), `INVITATION_CREATED`, `INVITATION_REVOKED`, `GROUP_UPDATED` |
 | `actorUid` / `actorMemberId` | string | |
 | `entityType` / `entityId` | string | |
 | `params` | map | Display parameters (amounts, titles, member ids). No phone numbers, emails, UPI IDs or tokens |
@@ -411,6 +414,33 @@ Every change to balances is exactly one ledger entry, written in the same transa
 | `actorUid` / `requestId` | string | |
 | `prevHash` / `hash` | string | `hash = SHA-256(prevHash ‖ JCS(entry without hash))`; first entry uses `prevHash = ""`. Makes after-the-fact edits evident |
 | `createdAt` | timestamp | |
+
+### 2.20 `rate_limits/{counterId}` — callable rate-limit counters
+
+Implements API_DESIGN §10. The collection and its fields are approved (decision P11-D12). Server-only: no client read or write. One document per scope, subject and fixed time window.
+
+**Proposed, pending owner approval** (not part of P11-D12): the document id format and the scope names below. They are settled before the first rate-limited callable is built (milestone 1.3).
+
+`counterId` = `{scope}_{subjectId}_{windowStart}`, for example `FIN_MIN_{uid}_202612131005` or `INV_CREATE_DAY_{groupId}_20261213`. `windowStart` is the UTC start of the window, formatted as digits only. Subjects are uids, group ids or invitation token hashes, **never IP addresses, phone numbers or emails**.
+
+| Field | Type | Notes |
+|---|---|---|
+| `scope` | string | Proposed values: `FIN_MIN` \| `FIN_DAY` \| `INV_CREATE_DAY` \| `INV_REDEEM_UID_HOUR` \| `INV_REDEEM_TOKEN_DAY` \| `INV_PREVIEW_UID_HOUR` (limits in API_DESIGN §10) |
+| `count` | int | Requests counted in this window. Updated in its own small transaction at pipeline step 4, before the business transaction |
+| `windowStart` | timestamp | |
+| `expiresAt` | timestamp | TTL: end of the window + 1 day |
+
+A single counter document absorbs at most about one write per second (financial mutations: 60/minute per user), within Firestore's sustained per-document write rate. Counters are an abuse brake, not an accounting record; if contention or cost appears, API_DESIGN §10 says to revisit the mechanism.
+
+### 2.21 `processed_events/{eventId}` — trigger idempotency markers
+
+Server-only. `eventId` is the CloudEvent id of the trigger invocation. A trigger creates the marker with `create()` in the same transaction as its effect; if the marker already exists, the event was already handled and the retry does nothing.
+
+| Field | Type | Notes |
+|---|---|---|
+| `eventType` | string | e.g. `ledgerEntryCreated` |
+| `processedAt` | timestamp | |
+| `expiresAt` | timestamp | TTL: 7 days, longer than the trigger retry window |
 
 ## 3. Ledger arithmetic (normative)
 
@@ -596,7 +626,7 @@ The job never silently "fixes" anything.
 6. Re-run reconciliation; unfreeze on success.
 7. Notify members whose balances changed.
 
-**Backups:** PITR (7-day window) for recent mass corruption (restore to a new database, then targeted, audited copy-back); daily managed backups/exports retained 35 days with a copy in `asia-south2`; a restore drill before launch.
+**Backups:** PITR (7-day window) for recent mass corruption (restore to a new database, then targeted, audited copy-back); daily managed backups retained 35 days, stored in `asia-south1` (managed backups stay in the database's location); a restore drill before launch. A prod-only scheduled **export copy** to a bucket in `asia-south2` is decided on the pre-launch checklist; any export is deleted within the same 35 days ([ADR 0006](docs/adr/0006-backup-and-second-region-export.md)).
 
 ## 4. Index requirements
 
@@ -620,7 +650,7 @@ Single-field indexes are automatic. Composite indexes to declare in `firebase/fi
 
 `ledger_entries` ordered by `seq` uses the automatic single-field index.
 
-**TTL policies:** `idempotency_keys.expiresAt`, `users/*/notifications.expiresAt`, `processed_events.expiresAt` (trigger idempotency markers).
+**TTL policies:** `idempotency_keys.expiresAt`, `users/*/notifications.expiresAt`, `rate_limits.expiresAt` (§2.20), `processed_events.expiresAt` (§2.21, trigger idempotency markers).
 
 **Index exemptions** (single-field indexing disabled; these are never queried and uid/memberId-keyed maps would otherwise create index entries per key on every write):
 `groups.memberRoles`, `groups.guestAccess`, `balances.netMinor`, `expenses.split`, `expenses.allocations`, `expenses.payers`, `expenses.receivers`, `expenses.notes`, `revisions.snapshot`, `ledger_entries.lines`, `ledger_entries.effectAfter`, `groups.description`.
@@ -762,11 +792,11 @@ Ledger entry `EXP_e_92_v1` (`seq` 2, `REFUND_CREATED`, `relatedEntryIds: ["EXP_e
 
 | Data | Retention | Deletion behaviour |
 |---|---|---|
-| User profile, avatar, devices, Auth record (phone/email) | Until account deletion; deletion completed within 30 days of request | Deleted; tokens revoked; member documents pseudonymised (`displayName: "Former member"`, `uid: null`, `upiId: null`) |
+| User profile, avatar (Phase 2), devices, Auth record (phone/email) | Until account deletion; deletion completed within 30 days of request | Deleted; tokens revoked; member documents pseudonymised (`displayName: "Former member"`, `uid: null`, `upiId: null`) |
 | Groups the deleting user owns | — | Ownership must be transferred; otherwise auto-transferred to the longest-standing ADMIN, else MEMBER (logged). A group with no other user members is deleted with the account |
 | Financial records in shared groups | Kept for the life of the group (legal retention period TBD, PRD Q5) | Not deleted on one member's account deletion, because other members' balances depend on them; contain member ids, not PII. Free text other members wrote (titles, notes) remains — disclosed before deletion |
 | Ledger entries | Life of the group | Never edited; contain member ids only |
-| Backups (PITR, managed backups/exports) | PITR 7 days; backups 35 days | Deleted data persists in backups until they expire — disclosed in the privacy notice |
+| Backups and export copies (PITR, managed backups, any scheduled export) | PITR 7 days; backups and exports 35 days | Deleted data persists in backups and exports until they expire — disclosed in the privacy notice |
 | Activity logs | Life of the group | Same pseudonymisation |
 | Idempotency keys | 30 days | TTL |
 | Notifications | 90 days | TTL |

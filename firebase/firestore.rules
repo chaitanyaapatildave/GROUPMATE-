@@ -1,0 +1,103 @@
+rules_version = '2';
+
+// GROUPMATE+ Firestore rules, Phase 1 (milestone 1.1 step 5).
+// Spec: docs/phase-1.1/02-firestore-storage-rules.md §1.1 and §2, SECURITY.md §4, ADR 0003.
+//
+// - Deny by default: the base match denies everything. A path is reachable only
+//   through an explicit match below; there is no recursive wildcard under groups/{g}.
+// - Read-only: no client writes anywhere in Phase 1. Profiles, groups, members and
+//   all financial documents are written by Cloud Functions only (CLAUDE.md rule 2).
+// - No collection-group rules. Every client query is scoped to one groups/{g} path.
+// - Not matched, so denied: invitations (+ redemptions), idempotency_keys,
+//   processed_events, rate_limits (server only), and every Phase 2+ collection.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function uid() {
+      return request.auth.uid;
+    }
+
+    // Guests sign in only with Firebase Anonymous Auth, and every non-guest capability
+    // requires a non-anonymous user (SECURITY.md §2, API_DESIGN.md §3). This check reads
+    // only the auth token, so Firestore can prove it for any query.
+    function isNonAnonymous() {
+      return request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    // OWNER, ADMIN and MEMBER can read group data. GUEST is excluded: guest access
+    // (isActiveGuest, with expiry checks) arrives in Phase 2 (SECURITY.md §4.3).
+    function isMemberRole(roles) {
+      return roles.get(uid(), null) in ['OWNER', 'ADMIN', 'MEMBER'];
+    }
+
+    // One get() of the group document; billed once per request and cached.
+    function isMember(groupId) {
+      return isSignedIn()
+        && isMemberRole(get(/databases/$(database)/documents/groups/$(groupId)).data.memberRoles);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Phone-OTP allowlist for the sign-in screen: readable without sign-in (D-02).
+    match /config/auth {
+      allow get: if true;
+    }
+
+    match /config/{docId} {
+      allow get: if isSignedIn() && docId in ['app', 'flags'];
+    }
+
+    // Own profile only. Absent until completeOnboarding creates it (ADR 0003).
+    match /users/{userId} {
+      allow get: if isSignedIn() && uid() == userId;
+    }
+
+    match /groups/{groupId} {
+      allow get: if isSignedIn() && isMemberRole(resource.data.memberRoles);
+      // "My groups": the query must filter memberUids array-contains the caller's uid.
+      // memberUids holds OWNER/ADMIN/MEMBER uids only, never guests (ADR 0007), so guests
+      // cannot list groups. The non-anonymous check is defence in depth: guest-portal
+      // users are anonymous, and stay unable to list even if memberUids were ever wrong.
+      allow list: if isSignedIn() && isNonAnonymous() && uid() in resource.data.memberUids;
+
+      match /members/{memberId} {
+        allow read: if isMember(groupId);
+      }
+
+      match /expenses/{expenseId} {
+        allow read: if isMember(groupId);
+
+        match /revisions/{revisionNo} {
+          allow read: if isMember(groupId);
+        }
+      }
+
+      match /ledger_entries/{entryId} {
+        allow read: if isMember(groupId);
+      }
+
+      // The single cache document only; listing balances is not allowed.
+      match /balances/{balanceId} {
+        allow get: if isMember(groupId) && balanceId == 'current';
+      }
+
+      match /settlements/{settlementId} {
+        allow read: if isMember(groupId);
+
+        match /events/{eventId} {
+          allow read: if isMember(groupId);
+        }
+      }
+
+      match /activity_logs/{logId} {
+        allow read: if isMember(groupId);
+      }
+    }
+  }
+}

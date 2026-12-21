@@ -6,7 +6,7 @@ GROUPMATE+ is an India-first group workspace: expense ledger, settlements, booki
 
 Read before working: [PRD.md](PRD.md) (scope), [ARCHITECTURE.md](ARCHITECTURE.md) (structure), [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) (data + ledger math), [SECURITY.md](SECURITY.md), [API_DESIGN.md](API_DESIGN.md), [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) (current phase), [PHASE_0_REVIEW.md](PHASE_0_REVIEW.md) (review findings and decision log).
 
-**Current phase: Phase 0 — review done and owner decisions D-01…D-06 recorded (see the decision log in PHASE_0_REVIEW.md); awaiting explicit final approval. Do not commit or start Phase 1 work until the owner approves it in chat.**
+**Current phase: Phase 1, milestone 1.1 — Backend and Firebase foundation (numbering per [ADR 0001](docs/adr/0001-phase-numbering.md)).** Milestone 1.0 (mobile UI foundation) is done. Formal Phase 0 sign-off is not yet recorded (DEVELOPMENT_ROADMAP Phase 0 checklist); Phase 1 work proceeds only on the owner's step-by-step approvals in chat. The 1.1 plan in [docs/phase-1.1/](docs/phase-1.1/README.md) and decisions P11-D1…D14 are approved and recorded in [docs/adr/](docs/adr/) (0001–0006); P11-D3 and the actual app ids (P11-D4) are deferred to step 8. Each implementation step still needs the owner's approval in chat before it starts, and nothing is committed or pushed without approval.
 
 Key decisions: region `asia-south1` (D-01); layered auth, phone OTP India-only via allowlist, Firebase UID as identity (D-02); standard Firebase Auth — **do not enable Identity Platform or any paid service without approval** (D-03); India first (D-04); 18+ with onboarding gate (D-05); allocation-sequence rounding rotation (D-06).
 
@@ -16,7 +16,7 @@ Key decisions: region `asia-south1` (D-01); layered auth, phone OTP India-only v
 - Web: Next.js + TypeScript, static export, two separate apps (`apps/guest_web`, `apps/admin_web`).
 - Backend: Firebase Auth, Firestore, Storage, Cloud Functions (2nd gen, TypeScript, Node LTS), FCM, App Check. Region `asia-south1`.
 - Validation: `zod` in functions.
-- Tests: `flutter_test`, `integration_test`, Jest/Vitest for functions (decide in Phase 1 ADR), `@firebase/rules-unit-testing`, Playwright (Phase 2).
+- Tests: `flutter_test`, `integration_test`, Vitest for functions and rules tests ([ADR 0004](docs/adr/0004-vitest-test-runner.md)), `@firebase/rules-unit-testing`, Playwright (Phase 2).
 
 ## Non-negotiable rules
 
@@ -29,7 +29,7 @@ Key decisions: region `asia-south1` (D-01); layered auth, phone OTP India-only v
 5. **Idempotency:** every mutating callable requires `requestId`; write the idempotency record in the same transaction.
 6. **No hard deletes of financial data.** Void/cancel/reverse with a reason; write revisions/events.
 7. **A UPI link click is never proof of payment.** Only receiver confirmation changes balances.
-8. **No secrets in code or Git.** No service-account JSON, no API keys, no `.env` with values. Firebase client config files are gitignored. Server secrets via Secret Manager (`defineSecret`).
+8. **No secrets in code or Git.** No service-account JSON, no API keys, no `.env` with values. Generated Firebase client config files (`firebase_options*.dart`, `google-services.json`, `GoogleService-Info.plist`) are gitignored. The only committed client config is the hand-written, emulator-only `local_emulator_options.dart` with a `demo-` project id ([ADR 0002](docs/adr/0002-emulator-only-client-config.md)). Server secrets via Secret Manager (`defineSecret`).
 9. **No PII in logs** (phone, email, names, UPI IDs, tokens, notes).
 10. **Do not create or modify cloud resources** (Firebase projects, deploys) unless the owner explicitly asks in chat.
 11. **Do not add dependencies without stating why** in the PR/commit description. Prefer the standard library and existing packages.

@@ -1,0 +1,179 @@
+{
+  "contractVersion": 1,
+  "description": "Stable error reason codes returned by GROUPMATE+ callables as HttpsError details.reason (API_DESIGN.md §5). message is generic and safe to display; reason drives client logic and localisation. Field meanings and change rules: contracts/README.md.",
+  "clientRetryPolicy": {
+    "autoRetryHttpsCodes": ["unavailable", "deadline-exceeded", "aborted", "resource-exhausted", "internal"],
+    "neverAutoRetryHttpsCodes": ["invalid-argument", "permission-denied", "failed-precondition"],
+    "retryRule": "Jittered exponential backoff with the same requestId. Reasons with a clientHandling value override this policy."
+  },
+  "errors": [
+    {
+      "reason": "AUTH_REQUIRED",
+      "httpsCode": "unauthenticated",
+      "description": "No or invalid Firebase ID token or App Check token."
+    },
+    {
+      "reason": "NOT_A_MEMBER",
+      "httpsCode": "permission-denied",
+      "description": "The caller is not a member of the group."
+    },
+    {
+      "reason": "ROLE_FORBIDDEN",
+      "httpsCode": "permission-denied",
+      "description": "The caller's group role does not allow this operation."
+    },
+    {
+      "reason": "GUEST_FORBIDDEN",
+      "httpsCode": "permission-denied",
+      "description": "Guests are not allowed to perform this operation."
+    },
+    {
+      "reason": "NOT_RECEIVER",
+      "httpsCode": "permission-denied",
+      "description": "Only the settlement's receiver (or an allowed admin on behalf of a placeholder receiver) may perform this action."
+    },
+    {
+      "reason": "ONBOARDING_REQUIRED",
+      "httpsCode": "permission-denied",
+      "description": "The account has not completed onboarding (18+ declaration and terms) through completeOnboarding."
+    },
+    {
+      "reason": "NOT_ELIGIBLE",
+      "httpsCode": "permission-denied",
+      "description": "The account is not eligible: the user did not confirm being 18+, or the phone number's country is not in the OTP allowlist. The account is deleted."
+    },
+    {
+      "reason": "VALIDATION_FAILED",
+      "httpsCode": "invalid-argument",
+      "description": "The input failed validation: unknown or missing fields, wrong types, duplicate entries, or values outside their allowed limits (for example split weights or allocationSeq). Out-of-range amounts use AMOUNT_OUT_OF_RANGE.",
+      "details": ["fieldErrors"]
+    },
+    {
+      "reason": "SPLIT_SUM_MISMATCH",
+      "httpsCode": "invalid-argument",
+      "description": "The split shares do not add up to the expense amount.",
+      "details": ["expectedMinor", "actualMinor"]
+    },
+    {
+      "reason": "PAYER_SUM_MISMATCH",
+      "httpsCode": "invalid-argument",
+      "description": "The payer amounts do not add up to the expense amount."
+    },
+    {
+      "reason": "PERCENT_SUM_INVALID",
+      "httpsCode": "invalid-argument",
+      "description": "Percentage split weights (basis points) do not add up to 10000."
+    },
+    {
+      "reason": "AMOUNT_OUT_OF_RANGE",
+      "httpsCode": "invalid-argument",
+      "description": "An amount is outside 1 to the currency's maxAmountMinor, or a resulting balance would leave the safe-integer range."
+    },
+    {
+      "reason": "UNKNOWN_MEMBER",
+      "httpsCode": "invalid-argument",
+      "description": "A referenced memberId does not belong to the group."
+    },
+    {
+      "reason": "CURRENCY_NOT_ALLOWED",
+      "httpsCode": "invalid-argument",
+      "description": "The currency is not enabled in contracts/currencies.json or is not allowed for this group."
+    },
+    {
+      "reason": "REFUND_CURRENCY_MISMATCH",
+      "httpsCode": "invalid-argument",
+      "description": "The refund's currency differs from the original expense's currency."
+    },
+    {
+      "reason": "REFUND_EXCEEDS_ORIGINAL",
+      "httpsCode": "invalid-argument",
+      "description": "Active refunds would exceed the original amount, or an edit would reduce the original below its refunded amount."
+    },
+    {
+      "reason": "FX_RATE_INVALID",
+      "httpsCode": "invalid-argument",
+      "description": "The exchange rate is not a valid decimal string (> 0, at most 15 significant and 12 fractional digits, direction BASE_PER_SOURCE). Phase 2."
+    },
+    {
+      "reason": "GROUP_NOT_FOUND",
+      "httpsCode": "not-found",
+      "description": "The group does not exist."
+    },
+    {
+      "reason": "EXPENSE_NOT_FOUND",
+      "httpsCode": "not-found",
+      "description": "The expense or refund does not exist."
+    },
+    {
+      "reason": "SETTLEMENT_NOT_FOUND",
+      "httpsCode": "not-found",
+      "description": "The settlement does not exist."
+    },
+    {
+      "reason": "INVITATION_INVALID",
+      "httpsCode": "not-found",
+      "description": "The invitation is unknown, expired or revoked. One reason covers all three, so invitations cannot be enumerated."
+    },
+    {
+      "reason": "VERSION_CONFLICT",
+      "httpsCode": "failed-precondition",
+      "description": "expectedVersion does not match the stored version. The client shows both versions and asks the user to reapply."
+    },
+    {
+      "reason": "GROUP_ARCHIVED",
+      "httpsCode": "failed-precondition",
+      "description": "The group is archived; writes are not allowed."
+    },
+    {
+      "reason": "GROUP_LEDGER_FROZEN",
+      "httpsCode": "failed-precondition",
+      "description": "Reconciliation found a mismatch; financial writes to the group are blocked until it is unfrozen. Reads continue.",
+      "clientHandling": "KEEP_QUEUED_UNTIL_UNFROZEN"
+    },
+    {
+      "reason": "INVALID_STATE_TRANSITION",
+      "httpsCode": "failed-precondition",
+      "description": "The requested status change is not allowed from the entity's current status."
+    },
+    {
+      "reason": "MEMBER_HAS_BALANCE",
+      "httpsCode": "failed-precondition",
+      "description": "The member cannot be removed while their balance is not zero."
+    },
+    {
+      "reason": "BASE_CURRENCY_LOCKED",
+      "httpsCode": "failed-precondition",
+      "description": "The group's base currency cannot change once any ledger entry exists."
+    },
+    {
+      "reason": "IDEMPOTENCY_KEY_REUSED",
+      "httpsCode": "failed-precondition",
+      "description": "The requestId was already used with different input."
+    },
+    {
+      "reason": "GROUP_FULL",
+      "httpsCode": "failed-precondition",
+      "description": "The group has reached its member limit."
+    },
+    {
+      "reason": "HAS_ACTIVE_REFUNDS",
+      "httpsCode": "failed-precondition",
+      "description": "The original expense has active refunds and cannot be voided."
+    },
+    {
+      "reason": "ORIGINAL_NOT_ACTIVE",
+      "httpsCode": "failed-precondition",
+      "description": "The refund's original is not an active EXPENSE."
+    },
+    {
+      "reason": "RATE_LIMITED",
+      "httpsCode": "resource-exhausted",
+      "description": "Too many requests (limits in API_DESIGN.md §10)."
+    },
+    {
+      "reason": "INTERNAL",
+      "httpsCode": "internal",
+      "description": "Unexpected server error. Logged with the requestId; no internals are returned to the client."
+    }
+  ]
+}

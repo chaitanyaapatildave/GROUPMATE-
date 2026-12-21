@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Status | Draft v0.2 (Phase 0, revised after architecture review) |
-| Last updated | 2026-12-08 |
+| Status | Draft v0.3 (amended by ADRs 0003 and 0006, Phase 1.1 decisions) |
+| Last updated | 2026-12-13 |
 | Related | [PRD.md](PRD.md), [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md), [SECURITY.md](SECURITY.md), [API_DESIGN.md](API_DESIGN.md) |
 
 ---
@@ -12,7 +12,7 @@
 
 1. **Modular monolith.** One Firebase project per environment, one Cloud Functions codebase, one Flutter app, two small Next.js apps. Modules are separated by folders and interfaces, not by network boundaries. No microservices.
 2. **Server is the source of truth for money.** Clients never write financial documents directly. They call Cloud Functions, which validate, compute splits, update balances and write audit records in a single Firestore transaction.
-3. **Direct client writes only for low-risk data**, guarded by Firestore Security Rules (profile fields, tasks, poll votes, bookings metadata).
+3. **Direct client writes only for low-risk data**, guarded by Firestore Security Rules (tasks, poll votes, bookings metadata; Phase 2). Profiles are server-written through callables ([ADR 0003](docs/adr/0003-server-written-profiles-and-avatars.md)), so Phase 1 has no direct client writes.
 4. **One trust boundary.** Privileged code runs only in Cloud Functions. The Next.js apps and the Flutter app hold no Admin SDK, service account, or secret.
 5. **Deterministic, cross-platform ledger math**, verified by shared golden test vectors.
 6. **Offline-tolerant**, not offline-authoritative: the device can queue commands, the server decides.
@@ -48,14 +48,14 @@
 
 ### Environments
 
-| Environment | Firebase project (name TBD) | Purpose |
+| Environment | Firebase project | Purpose |
 |---|---|---|
-| local | Firebase Emulator Suite | Day-to-day development and all automated tests |
-| dev | `groupmate-dev` | Shared integration, test devices |
-| staging | `groupmate-staging` | Release candidates, production-like rules and App Check enforcement |
-| prod | `groupmate-prod` | Production |
+| local | Firebase Emulator Suite, project id `demo-groupmate` (never contacts real services) | Day-to-day development and all automated tests, including CI |
+| dev | id decided at milestone 1.1 step 8 with PRD Q6 (P11-D3) | Shared integration, test devices |
+| staging | id decided with dev; created before the closed beta | Release candidates, production-like rules and App Check enforcement |
+| prod | id decided with dev; created before launch | Production |
 
-Projects are created manually by the owner in Phase 1; nothing in this repository creates cloud resources.
+Project ids are globally unique and can never be renamed, and they appear in the default Hosting domain used by email sign-in links. Projects are created manually by the owner; nothing in this repository creates cloud resources.
 
 ## 3. Repository structure
 
@@ -159,7 +159,7 @@ Rules: a feature may depend on `core/` and on another feature's `domain/` only. 
 | Navigation | GoRouter | Auth-guarded redirects; deep links `/groups/:groupId`, `/join` |
 | Immutable models | `freezed` + `json_serializable` | Standard, avoids hand-written equality |
 | Local DB | Drift (SQLite) | Outbox + drafts only (see §8) |
-| Flavors | `dev`, `staging`, `prod` | Separate Firebase configs and bundle IDs |
+| Flavors | `dev`, `staging`, `prod` | Separate Firebase configs. Android `applicationId` and iOS bundle id are the **same lowercase, domain-based identifier** (prod), with `.dev` / `.staging` suffixes; the identifier is decided at milestone 1.1 step 8, before any Firebase app registration (P11-D4) |
 | Crash reporting | Firebase Crashlytics | No PII in custom keys |
 | Phone input | libphonenumber-based package (Phase 1 ADR) | E.164 only; no 10-digit assumption |
 | Formatting | Locale-driven number/currency formatting; digit counts from `contracts/currencies.json` | Lakh grouping appears naturally for `en-IN`/`hi-IN`; never hard-coded |
@@ -199,9 +199,9 @@ apps/guest_web/
 | Service | Use | Key configuration |
 |---|---|---|
 | Authentication (standard tier; Identity Platform deferred, D-03) | Google, Apple, email (all countries); phone OTP via country allowlist, India (+91) at launch (D-02); Anonymous (guest web); admin (Phase 4): Google Workspace sign-in with Workspace-enforced 2-Step Verification | SMS region policy in allowlist mode, mirrored by `config/auth` and an onboarding server check; onboarding gate (18+, terms) instead of blocking functions; App Check not enforced on the Auth API on this tier |
-| Firestore | Primary database | Native mode, `(default)` database in `asia-south1`; PITR in prod; daily managed backups retained 35 days with a copy in `asia-south2`; index exemptions for uid-keyed maps |
-| Functions | All financial and privileged operations | 2nd gen, Node.js LTS (22 at time of writing), region set once via `setGlobalOptions({ region: "asia-south1" })` and checked in CI; `enforceAppCheck: true` on callables; `minInstances: 0` in dev/staging; prod `minInstances: 1` only for the hottest callables if latency data justifies the cost; `maxInstances` caps everywhere |
-| Storage | Receipts, booking documents, avatars | Default bucket created in `asia-south1`; size and MIME limits in rules; server-side image re-encoding |
+| Firestore | Primary database | Native mode, `(default)` database in `asia-south1`; PITR in prod; daily managed backups retained 35 days, stored in `asia-south1` (backups stay in the database's location). A prod-only **export copy** to `asia-south2` is decided on the pre-launch checklist and follows the same 35-day limit ([ADR 0006](docs/adr/0006-backup-and-second-region-export.md)); index exemptions for uid-keyed maps |
+| Functions | All financial and privileged operations | 2nd gen, Node.js LTS: Node 24 if Cloud Functions supports it when the functions skeleton is built, otherwise Node 22 with a dated upgrade task before its end of life (P11-D13), region set once via `setGlobalOptions({ region: "asia-south1" })` and checked in CI; `enforceAppCheck: true` on callables; `minInstances: 0` in dev/staging; prod `minInstances: 1` only for the hottest callables if latency data justifies the cost; `maxInstances` caps everywhere |
+| Storage | Receipts and booking documents (Phase 2); uploaded avatars in Phase 2, initials only in the MVP ([ADR 0003](docs/adr/0003-server-written-profiles-and-avatars.md)) | Default bucket created in `asia-south1`; size and MIME limits in rules; server-side image re-encoding |
 | Messaging | Push notifications | Tokens stored per device under the user |
 | App Check | Attest genuine clients | Play Integrity, App Attest (DeviceCheck fallback), reCAPTCHA Enterprise on web; enforced on Functions, Firestore, Storage |
 | Hosting | Guest and admin sites | Two sites, security headers in `firebase.json` |
@@ -209,11 +209,11 @@ apps/guest_web/
 
 ### Region decision (approved — decision D-01, 2026-12-08)
 
-- **Choice:** `asia-south1` (Mumbai) is the **planned production region** for Firestore, Functions and Storage, and is used in all environments so dev and staging behave like prod. The Firestore location **cannot be changed** after creation. No Firebase resources have been created yet; the owner creates them in Phase 1.0.
+- **Choice:** `asia-south1` (Mumbai) is the **planned production region** for Firestore, Functions and Storage, and is used in all environments so dev and staging behave like prod. The Firestore location **cannot be changed** after creation. No Firebase resources have been created yet; the owner creates them in milestone 1.1 (dev) and later (staging, prod).
 - **India latency:** rough estimate 10–50 ms round trip (unmeasured).
 - **Global latency:** rough estimates (unmeasured): Europe 110–160 ms, US 190–260 ms. Reads come from the cache and listeners, and writes go through the outbox with optimistic UI. Each callable costs one client↔function round trip; Functions and Firestore are co-located, so the transaction itself is local.
 - **Why not a multi-region location:** Firestore multi-regions exist only in North America and Europe; they would add ~150–250 ms for the primary market.
-- **Why not `asia-south2` (Delhi) as primary:** it is the backup-copy location instead; Mumbai has the broader service footprint.
+- **Why not `asia-south2` (Delhi) as primary:** it is the candidate location for the prod export copy instead (not a managed-backup copy; ADR 0006); Mumbai has the broader service footprint.
 - **Before creating the prod project:** verify that TTL, PITR, managed backups and App Check enforcement are available in the location.
 - **Revisit trigger:** non-India users exceed ~30% of monthly active users **and** p95 save latency outside India exceeds 1.5 s.
 - **Future path:** each group carries an immutable `dataRegion`. New groups could be homed in Firestore *named databases* in other locations; a group lives entirely in one database, so no cross-database transactions are needed. Users, invitations and a group index stay in the default database. Nothing of this is built now.
@@ -295,7 +295,8 @@ Guest browser → /join (no third-party scripts) reads fragment, history.replace
              → anonymous sign-in → user taps "Join" → redeemInvitation(token)
              → server binds anon uid to the member slot, superseding any previous guest uid
                (previous uid removed + its anonymous account deleted, GUEST_DEVICE_CHANGED logged)
-             → group.memberRoles[uid] = GUEST, guestAccess[uid].expiresAt → guest reads allowed subset
+             → group.memberRoles[uid] = GUEST, guestAccess[uid].expiresAt (never memberUids, ADR 0007)
+             → guest reads allowed subset by direct get; guests cannot list groups
 Revocation → revokeInvitation → server removes uid from group maps, revokes and deletes the
              anonymous user; rules deny immediately; guest web uses a memory-only Firestore cache
 ```
@@ -307,7 +308,8 @@ Revocation → revokeInvitation → server removes uid from group maps, revokes 
 | Reads (groups, expenses, balances, activity) | Firestore SDK persistent cache | Already built-in; do **not** duplicate Firestore into SQLite |
 | Financial commands (create/edit/void expense, record/confirm settlement) | Drift **outbox** + callable on reconnect | Callables do not work offline; commands must survive app kills; idempotency key makes retries safe |
 | Expense drafts | Drift | User can start an expense without connectivity and finish later |
-| Low-risk direct writes (tasks, poll votes, profile) | Firestore SDK offline write queue | Rules validate when synced |
+| Low-risk direct writes (tasks, poll votes; Phase 2) | Firestore SDK offline write queue | Rules validate when synced |
+| Profile edits | None: `updateProfile` callable, requires connectivity | Rare; server keeps member copies consistent and logs UPI ID changes (ADR 0003) |
 | Balances while offline | Show last synced server balance + a "pending" overlay computed from outbox previews | Clearly labelled as provisional |
 | Balance listeners | Attached only while a group screen is open | Each balance update costs one read per listening client |
 
@@ -322,7 +324,7 @@ Conflict rules:
 | Module | Owns | Writes via | Phase |
 |---|---|---|---|
 | auth | Sign-in, session, account deletion request | Firebase Auth + callable `requestAccountDeletion` | 1 |
-| profile | Display name, avatar, optional UPI ID, preferences | Direct (rules-limited fields) | 1 |
+| profile | Display name, initials avatar (uploaded photo in Phase 2), optional UPI ID, preferences | Callables `completeOnboarding`, `updateProfile` | 1 |
 | groups | Group lifecycle, settings, base currency | Callables | 1 |
 | members | Membership, roles, placeholder members, claiming | Callables | 1 |
 | invitations | Token issue, preview, redeem, revoke, expiry | Callables + scheduled job | 1 (members) / 2 (guests) |

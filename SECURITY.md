@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Status | Draft v0.2 (Phase 0, revised after architecture review) |
-| Last updated | 2026-12-08 |
+| Status | Draft v0.3 (amended by ADRs 0002, 0003, 0005, 0006 and Phase 1.1 decisions P11-D10, P11-D12) |
+| Last updated | 2026-12-13 |
 | Related | [ARCHITECTURE.md](ARCHITECTURE.md), [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md), [API_DESIGN.md](API_DESIGN.md) |
 
 ---
@@ -21,7 +21,7 @@
 
 | Surface | Methods | Notes |
 |---|---|---|
-| Mobile (India + global) | **Approved layered strategy (decision D-02):** Google Sign-In (all countries); Sign in with Apple (all countries; required on iOS, optional on Android); email sign-in (passwordless email link preferred, all countries); phone OTP for an **allowlist of countries** — India (+91) only at launch, others added one at a time after cost, fraud and market review. Google and email are presented first (an Indian OTP SMS costs about $0.07) | Phone is never mandatory. Verify the mobile email-link flow after the Firebase Dynamic Links shutdown; fall back to email + password if unsuitable. WhatsApp OTP and passkeys to be evaluated in Phase 4 |
+| Mobile (India + global) | **Approved layered strategy (decision D-02):** Google Sign-In (all countries); Sign in with Apple (all countries; required on iOS, optional on Android); email sign-in (passwordless email link preferred, all countries); phone OTP for an **allowlist of countries** — India (+91) only at launch, others added one at a time after cost, fraud and market review. Google and email are presented first (an Indian OTP SMS costs about $0.07) | Phone is never mandatory. Email links use the Firebase Hosting-based flow (`linkDomain`), not Dynamic Links (shut down 2027-01-11), so Hosting is enabled in each project in milestone 1.3 (P11-D10); email + password stays the documented fallback if the flow proves unsuitable on devices. WhatsApp OTP and passkeys to be evaluated in Phase 4 |
 | Guest web | Firebase Anonymous Auth, bound to a redeemed invitation | Anonymous identity is worthless without a valid invitation; rules grant nothing on auth alone |
 | Admin web (Phase 4) | Google sign-in restricted to the company Google Workspace domain, with **2-Step Verification enforced by Workspace policy**, plus `platformRole` claim and recent-sign-in check | Staff accounts are provisioned manually. Firebase-native MFA needs Identity Platform (deferred, D-03); re-decided in Phase 4 |
 
@@ -32,6 +32,8 @@
 - No paid upgrade happens without owner approval. The upgrade triggers are listed in A-3.
 
 **Onboarding gate (replaces a blocking function).** A new account starts in `ONBOARDING`. Until the `completeOnboarding` callable records the 18+ declaration, the accepted terms and the allowlist check (§9.1), every callable rejects the user (`ONBOARDING_REQUIRED`) and rules deny all group reads and writes. Accounts still in `ONBOARDING` after 7 days are deleted by a scheduled job.
+
+How the rules enforce the gate without reading the profile: Firestore rules grant group access only through membership (`memberRoles` on the group document), and memberships are created and changed only by server callables. Rules deny every client write to `groups/*`, `memberRoles`, `memberUids` and `members` (§4.1). Those callables require account status `ACTIVE` (API_DESIGN §3), so a user still in `ONBOARDING` can never hold a membership, and rules need no extra `users/{uid}.status` read, which would add a billed document read to every evaluation ([docs/phase-1.1/02](docs/phase-1.1/02-firestore-storage-rules.md) §1.1). The rules tests prove that no client, including a group's OWNER, can create a membership or change a role (`firebase/tests/firestore/`).
 
 Identity model:
 
@@ -83,9 +85,10 @@ Custom claim `platformRole` set only by a server script run by the owner: `SUPPO
 
 - Helper functions: `isSignedIn()`, `uid()`, `groupDoc(g)`, `roleIn(g)`, `isMember(g)` (role in OWNER/ADMIN/MEMBER), `isActiveGuest(g)` (role GUEST and `guestAccess[uid].expiresAt > request.time`), `isGroupAdmin(g)`.
 - Membership is resolved with one `get()` of `groups/{g}` and `memberRoles[request.auth.uid]`. This is cheap (one document read per evaluation, cached within a request) and is why `memberRoles` is denormalised onto the group.
-- **No client writes** to: `groups/*` root documents, `members`, `expenses`, `revisions`, `ledger_entries`, `balances`, `settlements`, `events`, `activity_logs`, `invitations`, `idempotency_keys`, `processed_events`, `subscriptions`, `admin_audit_logs`, `config`. Clients may read `ledger_entries` of their own group (members and active guests).
+- Listing groups ("my groups") is allowed only for a query on `memberUids array-contains <own uid>` by a non-anonymous user. `memberUids` never contains guests ([ADR 0007](docs/adr/0007-memberuids-excludes-guests.md)), so guests cannot list groups, whatever sign-in provider they use. Guests reach their one group only by direct reads that rules check against `memberRoles` and `guestAccess` (Phase 2).
+- **No client writes** to: `users/{uid}` (server-written profiles, [ADR 0003](docs/adr/0003-server-written-profiles-and-avatars.md)), `groups/*` root documents, `members`, `expenses`, `revisions`, `ledger_entries`, `balances`, `settlements`, `events`, `activity_logs`, `invitations`, `idempotency_keys`, `rate_limits`, `processed_events`, `subscriptions`, `admin_audit_logs`, `config`. `rate_limits` and `processed_events` are not readable by clients either. **Phase 1 therefore has no client writes at all.** Clients may read `ledger_entries` of their own group (members and active guests).
 - **Index exemptions** for uid-keyed maps (`memberRoles`, `guestAccess`, `netMinor`) do not affect rules: rules read document fields directly.
-- Direct-write collections (`users/{uid}` limited fields, `tasks`, `polls`, `votes`, `bookings` client fields, `documents` metadata, `devices`, notification `readAt`) validate:
+- Direct-write collections (all Phase 2: `tasks`, `polls`, `votes`, `bookings` client fields, `documents` metadata, `devices`, notification `readAt`) validate:
   - **Field allowlist** with `request.resource.data.keys().hasOnly([...])` and `diff().affectedKeys().hasOnly([...])` on update.
   - Types and lengths (`is string`, `size() <= n`), enum membership.
   - Ownership (`createdByUid == request.auth.uid`, vote doc id == uid).
@@ -117,7 +120,7 @@ Every rule has emulator tests in `firebase/tests/` using `@firebase/rules-unit-t
 
 ## 5. Storage security
 
-- Paths: `users/{uid}/avatar/{file}`, `groups/{groupId}/documents/{documentId}/{file}`.
+- Paths (both Phase 2; Phase 1 Storage rules are deny-all): `users/{uid}/avatar/{file}` (uploaded profile photos; the MVP shows initials only, [ADR 0003](docs/adr/0003-server-written-profiles-and-avatars.md)), `groups/{groupId}/documents/{documentId}/{file}`.
 - Rules use `firestore.get()` on the group document to check membership (cross-service rules).
 - Uploads: only members (guests cannot upload, and cannot read receipts by default); `request.resource.size < 10 MiB`; `contentType` allowlist `image/jpeg`, `image/png`, `image/webp`. **PDFs are not accepted until server-side malware scanning exists.** File name sanitised; the metadata document must exist and be created by the same user (two-step: create metadata → upload → server trigger sanitises and marks `sanitizedAt`).
 - **Server-side sanitisation:** a Storage trigger checks the file signature (magic bytes), **re-encodes the image** (stripping all EXIF/GPS metadata and neutralising polyglot payloads), stores only the sanitised copy and deletes the original. Clients cannot read a document until `sanitizedAt` is set. Client-side stripping is a UX nicety, not a control.
@@ -135,7 +138,7 @@ Every rule has emulator tests in `firebase/tests/` using `@firebase/rules-unit-t
 | Redemption | Only via `redeemInvitation` callable after an explicit **"Join"** tap (never on page load, so link-preview crawlers cannot consume uses); generic error for unknown/expired/revoked; `request.data` is never logged for invitation callables (redaction helper) |
 | Mobile deep links | App Links / Universal Links deliver the full URL to the app; fragment delivery on both platforms is verified in Phase 1 |
 | Expiry | Link expiry (default 7 days, max 30) **and** separate access expiry after redemption (`guestAccessDays`, 1–30). Rules check `guestAccess[uid].expiresAt > request.time`, so access ends even if no job runs |
-| Revocation | `revokeInvitation` sets status `REVOKED` and removes all uids redeemed through it from `memberRoles`/`guestAccess`/`memberUids` in one transaction — effective on the next rules evaluation. The server also revokes those anonymous users' refresh tokens and deletes the anonymous accounts. The guest web app uses Firestore's **memory-only cache**, so no group data persists in the browser after the tab closes |
+| Revocation | `revokeInvitation` sets status `REVOKED` and removes all uids redeemed through it from `memberRoles`/`guestAccess` in one transaction (guest uids are never in `memberUids`, [ADR 0007](docs/adr/0007-memberuids-excludes-guests.md)) — effective on the next rules evaluation. The server also revokes those anonymous users' refresh tokens and deletes the anonymous accounts. The guest web app uses Firestore's **memory-only cache**, so no group data persists in the browser after the tab closes |
 | Use limits and binding | Guest links are always **personal** (`targetMemberId` required; no group-wide guest links). `maxUses` default 5, max 10; `useCount` incremented transactionally. Each redemption **supersedes** the previous session for that member slot (previous anonymous uid removed and deleted, `GUEST_DEVICE_CHANGED` logged, organizer notified in Phase 2). A guest who loses browser storage can re-open the same link; a leaked link yields at most one active, visible session at a time. `CLAIM` links stay single-use |
 | Rate limiting | Per-uid and per-invitation counters in the function (counter documents with TTL). **No per-IP counters are stored** (unreliable behind Google's front end, and IPs are personal data). Since anonymous uids are free to mint, limits are backed by App Check on Functions (App Check for the Auth API needs Identity Platform, deferred), Firebase Auth's own quotas (100 new accounts per IP per hour), server-side deletion of guest anonymous users (on supersession, revocation, expiry, plus a 30-day sweep), `maxInstances` caps and budget alerts |
 | Session theft (XSS) | The guest's Firebase session is in IndexedDB; protection relies on the CSP below, short access expiry and revocation |
@@ -162,7 +165,8 @@ No `'unsafe-inline'`, no wildcard Google domains. Verified with a CSP evaluator 
 
 ## 8. Secrets and configuration
 
-- No secrets in any client app or in Git. Firebase client config (API key, app id) is an identifier, not a secret; it is still kept out of Git for environment hygiene (see `.gitignore`) and protected by App Check and API-key restrictions in Google Cloud Console.
+- No secrets in any client app or in Git. Firebase client config (API key, app id) is an identifier, not a secret; the generated real config files are still kept out of Git for environment hygiene (see `.gitignore`) and protected by App Check and API-key restrictions in Google Cloud Console.
+- The only committed client config is the hand-written `local_emulator_options.dart` with demo values for the `demo-groupmate` emulator project. CI fails if its project id does not start with `demo-`, and fails if any real config file (`firebase_options*.dart`, `google-services.json`, `GoogleService-Info.plist`) is tracked ([ADR 0002](docs/adr/0002-emulator-only-client-config.md)).
 - Server secrets (e.g. future payment-provider keys, AI provider keys) live in **Google Cloud Secret Manager** and are bound to specific functions via `defineSecret`.
 - No service-account JSON keys are created for CI; deploys use Workload Identity Federation from GitHub Actions (Phase 1 setup).
 - `.env.example` files may be committed with placeholder names only; real `.env*` files are ignored.
@@ -182,7 +186,7 @@ This section is a design baseline, not legal advice. Obligations must be confirm
 - **Children (decision D-05):** DPDP treats under-18s as children (verifiable parental consent required; tracking and behavioural monitoring restricted). **18+ only at the initial launch**. Requirements are in §9.1.
 - **Data inventory (MVP):**
   - *Firebase Auth only:* phone number or email (not copied into Firestore).
-  - *Firestore:* display name, avatar, optional UPI ID, group content (expense titles, notes, amounts; free text may itself contain personal data).
+  - *Firestore:* display name, optional UPI ID (no avatar images in the MVP; uploaded photos in Phase 2), group content (expense titles, notes, amounts; free text may itself contain personal data).
   - *Platform-collected:* FCM device tokens; client IP and user agent in Cloud Functions / Cloud Run request logs; device data in Crashlytics; app-instance identifiers in Analytics.
   - No contacts upload, no location, no government IDs.
   - `uid` is treated as pseudonymous personal data.
@@ -192,9 +196,9 @@ This section is a design baseline, not legal advice. Obligations must be confirm
 - **User rights:** view/export own data (Phase 2 export), correct profile, delete account.
 - **Account deletion (P-3):**
   - **In-app deletion** (required by Apple and Google) **plus a web page** to request deletion (required by Google Play), hosted on the guest host with sign-in required.
-  - Before confirming, the user is told that shared financial records and free text in shared groups remain, pseudonymised, and that backups expire within 35 days.
+  - Before confirming, the user is told that shared financial records and free text in shared groups remain, pseudonymised, and that backups expire within 35 days. This promise covers every copy, including any second-region export ([ADR 0006](docs/adr/0006-backup-and-second-region-export.md)).
   - Owned groups must be transferred; otherwise ownership auto-transfers to the longest-standing ADMIN, else MEMBER (logged). A group with no other user members is deleted with the account.
-  - Completed within 30 days: Auth user deleted, tokens revoked, avatar, devices and notifications deleted, member documents pseudonymised. See [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) §6.
+  - Completed within 30 days: Auth user deleted, tokens revoked, avatar (Phase 2), devices and notifications deleted, member documents pseudonymised. Deletion runs through `requestAccountDeletion`; there is no Auth deletion trigger. Accounts deleted outside the app are pseudonymised by the daily `sweepOrphanProfiles` job, and stale `ONBOARDING` accounts are removed by `cleanupStaleOnboarding` ([ADR 0005](docs/adr/0005-account-deletion-and-cleanup-jobs.md)). See [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) §6.
 - **Analytics:** no PII in analytics events; advertising-ID collection disabled; analytics consent mode where required; no advertising SDKs.
 - **Logs:** no names, phone numbers, emails, UPI IDs, tokens or free-text notes in server logs or Crashlytics custom keys. Platform request logs (IP, user agent) kept at the default 30-day retention, with access restricted by IAM.
 
@@ -242,7 +246,7 @@ This section is a design baseline, not legal advice. Obligations must be confirm
 | Payment proof | UPI intent launch, app switch or user-entered UTR is **never** proof. Only receiver confirmation (or audited admin-on-behalf for placeholders) changes balances |
 | Reconciliation | Incremental journal-integrity and source-integrity checks; mismatch freezes group writes and alerts; recovery only by appending zero-sum `ADJUSTMENT` entries with two staff approvals ([DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) §3.8–3.9) |
 | No money custody | GROUPMATE+ does not hold, move or settle funds; no payment credentials stored. Any future in-app payments require a regulated payment partner and a new security review |
-| Backups | Prod: point-in-time recovery (7 days) + daily managed backups/exports retained 35 days, with a copy in `asia-south2`; restore drill before launch |
+| Backups | Prod: point-in-time recovery (7 days) + daily managed backups retained 35 days, stored in `asia-south1` (managed backups stay in the database's location); restore drill before launch. A second-region **export copy** to `asia-south2` is decided on the pre-launch checklist, has restricted IAM access and is deleted within 35 days ([ADR 0006](docs/adr/0006-backup-and-second-region-export.md)) |
 
 ## 11. Threat model
 
